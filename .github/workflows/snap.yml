@@ -1,0 +1,76 @@
+name: snap
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    env:
+      STORE_LOGIN: ${{ secrets.STORE_LOGIN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: snapcore/action-build@v1
+        id: build
+
+      - name: Instalar o snap
+        run: |
+          sudo snap install --dangerous "${{ steps.build.outputs.snap }}"
+          sudo snap connect pdf-atelier:gnome-46-2404 gnome-46-2404 || true
+          sudo snap connect pdf-atelier:gpu-2404 mesa-2404 || true
+          snap connections pdf-atelier
+          sudo apt-get update -q && sudo apt-get install -yq xvfb dbus-x11
+
+      - name: Abrir o app confinado
+        run: |
+          rc=0
+          timeout 25 dbus-run-session xvfb-run -a snap run pdf-atelier > open.log 2>&1 || rc=$?
+          cat open.log
+          if [ "$rc" != 124 ]; then
+            echo "::error title=app fechou (rc=$rc)::$(tail -c 1500 open.log | tr '\n' '|')"; exit 1
+          fi
+
+      - name: Testar as ferramentas confinadas
+        run: |
+          mkdir -p "$HOME/smoke" && cp tests/smoke.py "$HOME/smoke/"
+          cat > "$HOME/smoke/run.sh" <<'S'
+          sed "s#^exec .*#exec /usr/bin/python3 \"$SNAP_REAL_HOME/smoke/smoke.py\" \"$SNAP/usr/lib/pdf-atelier/pdf_atelier.py\" \"$SNAP_REAL_HOME/smoke\"#" \
+            "$SNAP/bin/pdf-atelier" > "$SNAP_USER_DATA/smoke-launcher.sh"
+          exec "$SNAP/snap/command-chain/desktop-launch" /bin/sh "$SNAP_USER_DATA/smoke-launcher.sh"
+          S
+          rc=0
+          timeout 400 dbus-run-session xvfb-run -a snap run --shell pdf-atelier "$HOME/smoke/run.sh" > smoke.log 2>&1 || rc=$?
+          cat smoke.log
+          echo "::notice title=ferramentas::$(grep -E '^(OK|FAIL)' smoke.log | sed 's/%/%25/g' | tr '\n' '|')"
+          if [ "$rc" != 0 ]; then
+            echo "::error title=smoke (rc=$rc)::$(tail -c 1500 smoke.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1
+          fi
+
+      - name: Bloqueios do AppArmor
+        if: always()
+        run: |
+          D=$(sudo journalctl -k --no-pager | grep DENIED | grep pdf-atelier | grep -oE 'operation="[^"]*"|name="[^"]*"' | paste -sd' ' | cut -c1-1500)
+          echo "::notice title=apparmor::${D:-nenhum}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snap-${{ matrix.os }}
+          path: ${{ steps.build.outputs.snap }}
+
+      - name: Enviar à loja (canal edge)
+        if: github.event_name == 'push' && env.STORE_LOGIN != ''
+        uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.STORE_LOGIN }}
+        with:
+          snap: ${{ steps.build.outputs.snap }}
+          release: edge
