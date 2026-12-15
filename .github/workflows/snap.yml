@@ -28,18 +28,24 @@ jobs:
           sudo snap connect pdf-atelier:gnome-46-2404 gnome-46-2404 || true
           sudo snap connect pdf-atelier:gpu-2404 mesa-2404 || true
           snap connections pdf-atelier
-          sudo apt-get update -q && sudo apt-get install -yq xvfb dbus-x11
+          sudo apt-get update -q && sudo apt-get install -yq xvfb dbus-user-session
+          # o snapd só inicia apps dentro de uma sessão de usuário do systemd
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+          for i in $(seq 1 20); do [ -S "/run/user/$(id -u)/bus" ] && break; sleep 1; done
 
       - name: Abrir o app confinado
         run: |
           rc=0
-          timeout 25 dbus-run-session xvfb-run -a snap run pdf-atelier > open.log 2>&1 || rc=$?
+          systemd-run --user --wait --pipe --quiet timeout 25 xvfb-run -a snap run pdf-atelier > open.log 2>&1 || rc=$?
           cat open.log
           if [ "$rc" != 124 ]; then
             echo "::error title=app fechou (rc=$rc)::$(tail -c 1500 open.log | tr '\n' '|')"; exit 1
           fi
 
       - name: Testar as ferramentas confinadas
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           mkdir -p "$HOME/smoke" && cp tests/smoke.py "$HOME/smoke/"
           cat > "$HOME/smoke/run.sh" <<'S'
@@ -48,7 +54,7 @@ jobs:
           exec "$SNAP/snap/command-chain/desktop-launch" /bin/sh "$SNAP_USER_DATA/smoke-launcher.sh"
           S
           rc=0
-          timeout 400 dbus-run-session xvfb-run -a snap run --shell pdf-atelier "$HOME/smoke/run.sh" > smoke.log 2>&1 || rc=$?
+          systemd-run --user --wait --pipe --quiet timeout 400 xvfb-run -a snap run --shell pdf-atelier "$HOME/smoke/run.sh" > smoke.log 2>&1 || rc=$?
           cat smoke.log
           echo "::notice title=ferramentas::$(grep -E '^(OK|FAIL)' smoke.log | sed 's/%/%25/g' | tr '\n' '|')"
           if [ "$rc" != 0 ]; then
