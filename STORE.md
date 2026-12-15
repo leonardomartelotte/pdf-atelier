@@ -21,10 +21,13 @@ git remote add origin https://github.com/leonardomartelotte/pdf-atelier.git && g
    Se o nome já existir, escolha outro e troque a linha `name:` do `snap/snapcraft.yaml`
    e o `pdf-atelier:removable-media` da descrição.
 
-## 4. Compile (sem precisar de Ubuntu)
+## 4. Compile e envie
 
-1. Em https://snapcraft.io/snaps abra `pdf-atelier` → aba **Builds** → conecte o GitHub e escolha o repositório.
-2. O serviço compila para amd64 e arm64 e publica no canal **edge**. Cada push na `main` gera uma nova compilação.
+Cada push na `main` roda `.github/workflows/snap.yml`: compila para amd64 e arm64, instala o snap, testa as
+10 ferramentas com o isolamento ativo e envia ao canal **edge**. O envio usa o segredo `STORE_LOGIN` do
+repositório, gerado com `snapcraft export-login` (a credencial expira; gere outra se o envio falhar por login).
+
+O nome novo passa por revisão manual da loja (até 30 dias). Até lá o snap fica privado.
 
 Alternativa, em um Ubuntu:
 
