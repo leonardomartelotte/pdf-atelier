@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=PDF Atelier
+Comment=Merge, split, compress and protect PDF files
+Comment[pt_BR]=Agrupe, divida, comprima e proteja arquivos PDF
+Comment[pt]=Agrupe, divida, comprima e proteja ficheiros PDF
+Keywords=pdf;merge;split;compress;rotate;protect;agrupar;dividir;comprimir;
+Exec=pdf-atelier
+Icon=${SNAP}/meta/gui/pdf-atelier.svg
+Terminal=false
+Categories=Office;
+StartupNotify=true

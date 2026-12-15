@@ -1,0 +1,78 @@
+name: pdf-atelier
+title: PDF Atelier
+base: core24
+version: '1.0.0'
+summary: Merge, split, compress, protect and convert PDF files
+description: |
+  PDF Atelier is a simple, fast and fully offline toolbox for PDF files.
+  Pick a tool, drop your files, press Run. Your originals are never changed:
+  every result is saved as a new file.
+
+  What you can do:
+
+  * Merge several PDFs into one, in the order you choose
+  * Split a PDF page by page or by custom ranges
+  * Compress with ready-made levels or fine control (image resolution,
+    JPEG quality, grayscale, web optimization)
+  * Extract, delete or rotate pages
+  * Protect a PDF with a password (AES-256), or remove a password you know
+  * Turn PDF pages into PNG or JPEG images
+  * Combine images (PNG, JPEG, WebP, BMP) into a PDF
+
+  Private by design: no account, no ads, no tracking, no internet access.
+  Your files never leave your computer.
+
+  The interface is available in English and Portuguese and follows your system language.
+
+  To work with files on USB drives or external disks, run:
+  `sudo snap connect pdf-atelier:removable-media`
+
+  ---
+
+  O PDF Atelier é uma caixa de ferramentas de PDF simples, rápida e 100% offline.
+  Escolha a ferramenta, solte os arquivos e clique em Executar. Os originais nunca
+  são alterados: cada resultado é salvo como um arquivo novo.
+
+  Agrupe, divida, comprima, extraia, remova e gire páginas, proteja com senha (AES-256)
+  ou remova uma senha que você conhece, e converta de e para imagens.
+
+  Sem conta, sem anúncios, sem rastreamento e sem acesso à internet.
+  Interface em português e inglês.
+
+  ---
+
+  PDF Atelier is MIT licensed. It bundles Ghostscript (AGPL-3.0) and Poppler (GPL).
+license: MIT
+grade: stable
+confinement: strict
+icon: snap/gui/pdf-atelier.svg
+website: https://github.com/leonardomartelotte/pdf-atelier
+source-code: https://github.com/leonardomartelotte/pdf-atelier
+issues: https://github.com/leonardomartelotte/pdf-atelier/issues
+contact: https://github.com/leonardomartelotte/pdf-atelier/issues
+
+platforms:
+  amd64:
+  arm64:
+
+apps:
+  pdf-atelier:
+    command: bin/pdf-atelier
+    extensions: [gnome]
+    plugs: [home, removable-media]
+
+parts:
+  pdf-atelier:
+    plugin: nil
+    source: .
+    stage-packages:
+      - python3-gi
+      - gir1.2-gtk-4.0
+      - python3-pypdf
+      - python3-cryptography
+      - python3-pil
+      - ghostscript
+      - poppler-utils
+    override-build: |
+      install -Dm755 pdf_atelier.py "$CRAFT_PART_INSTALL/usr/lib/pdf-atelier/pdf_atelier.py"
+      install -Dm755 snap/local/launcher.sh "$CRAFT_PART_INSTALL/bin/pdf-atelier"

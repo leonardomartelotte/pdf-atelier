@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.pdfatelier</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>PDF Atelier</name>
+  <summary>Merge, split, compress and protect PDF files</summary>
+  <summary xml:lang="pt">Agrupe, divida, comprima e proteja arquivos PDF</summary>
+  <description>
+    <p>A simple, fast and fully offline toolbox for PDF files: merge, split, compress with fine control, extract, delete and rotate pages, protect with a password, and convert to and from images.</p>
+    <p xml:lang="pt">Uma caixa de ferramentas simples, rápida e 100% offline para PDFs: agrupar, dividir, comprimir com controle fino, extrair, remover e girar páginas, proteger com senha e converter de e para imagens.</p>
+  </description>
+  <launchable type="desktop-id">pdf-atelier.desktop</launchable>
+  <url type="homepage">https://github.com/leonardomartelotte/pdf-atelier</url>
+  <screenshots>
+    <screenshot type="default"><image>https://raw.githubusercontent.com/leonardomartelotte/pdf-atelier/main/store/screenshots/en-compress.png</image></screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="1.0.0" date="2026-12-15"/></releases>
+</component>
