@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PDF Atelier – ferramentas de PDF (GTK4). Interface em português e inglês."""
 import os, shutil, subprocess, sys, threading
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 # ───────────── idioma (pt / en) ─────────────
 def _detect():
