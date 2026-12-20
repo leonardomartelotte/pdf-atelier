@@ -1,8 +1,8 @@
 name: pdf-atelier
 title: PDF Atelier
 base: core24
-version: '1.0.1'
-summary: Merge, split, compress, protect and convert PDF files
+version: '1.1.0'
+summary: Fill in, merge, split, compress, protect and convert PDF files
 description: |
   PDF Atelier is a simple, fast and fully offline toolbox for PDF files.
   Pick a tool, drop your files, press Run. Your originals are never changed:
@@ -10,6 +10,8 @@ description: |
 
   What you can do:
 
+  * Write on a PDF: fill in forms, type anywhere on the page, add images
+    such as a signature or a stamp
   * Merge several PDFs into one, in the order you choose
   * Split a PDF page by page or by custom ranges
   * Compress with ready-made levels or fine control (image resolution,
@@ -33,6 +35,7 @@ description: |
   Escolha a ferramenta, solte os arquivos e clique em Executar. Os originais nunca
   são alterados: cada resultado é salvo como um arquivo novo.
 
+  Escreva direto no PDF para preencher formulários e adicionar imagens, como uma assinatura.
   Agrupe, divida, comprima, extraia, remova e gire páginas, proteja com senha (AES-256)
   ou remova uma senha que você conhece, e converta de e para imagens.
 
@@ -67,6 +70,7 @@ parts:
     source: .
     stage-packages:
       - python3-gi
+      - python3-gi-cairo
       - gir1.2-gtk-4.0
       - python3-pypdf
       - python3-cryptography

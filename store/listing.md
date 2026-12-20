@@ -6,18 +6,24 @@ Título, resumo e descrição vêm automaticamente do `snap/snapcraft.yaml` no p
 | Campo | Valor |
 |---|---|
 | Title | PDF Atelier |
-| Summary | Merge, split, compress, protect and convert PDF files |
+| Summary | Fill in, merge, split, compress, protect and convert PDF files |
 | Category 1 | Productivity |
 | Category 2 | Utilities |
 | License | MIT |
 | Icon | `store/icon-512.png` (ou `snap/gui/pdf-atelier.svg`) |
-| Screenshots, nesta ordem | `en-compress.png`, `en-merge.png`, `en-split.png` |
+| Screenshots, nesta ordem | `en-write.png`, `en-compress.png`, `en-merge.png`, `en-split.png` |
 | Website / Source code | https://github.com/leonardomartelotte/pdf-atelier |
 | Contact / Issues | https://github.com/leonardomartelotte/pdf-atelier/issues |
 
 **Description:** a mesma de `snap/snapcraft.yaml`.
 
-**Resumo em português** (site, redes): Agrupe, divida, comprima, proteja e converta arquivos PDF
+**Resumo em português** (site, redes): Preencha, agrupe, divida, comprima, proteja e converta arquivos PDF
+
+## Notas da versão 1.1.0
+
+EN: New tool, Write on PDF: fill in form fields, type anywhere on the page and add images such as a signature.
+
+PT: Ferramenta nova, Escrever no PDF: preencha campos de formulário, escreva em qualquer lugar da página e adicione imagens, como uma assinatura.
 
 ## Notas da versão 1.0.0
 

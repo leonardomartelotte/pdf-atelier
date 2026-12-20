@@ -2,7 +2,7 @@
 set -e
 cd "$(dirname "$0")"
 sudo apt update
-sudo apt install -y python3-gi gir1.2-gtk-4.0 python3-pypdf python3-cryptography python3-pil ghostscript poppler-utils
+sudo apt install -y python3-gi python3-gi-cairo gir1.2-gtk-4.0 python3-pypdf python3-cryptography python3-pil ghostscript poppler-utils
 D="$HOME/.local/share/pdf-atelier"
 mkdir -p "$D" "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/scalable/apps"
 cp pdf_atelier.py "$D/"; chmod +x "$D/pdf_atelier.py"
