@@ -17,10 +17,21 @@ jobs:
     env:
       STORE_LOGIN: ${{ secrets.STORE_LOGIN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: snapcore/action-build@v1
+      # snapcore/action-build e action-publish ainda dependem do Node 20; aqui usamos o snapcraft direto
+      - name: Compilar o snap
         id: build
+        run: |
+          sudo chown root:root /
+          sudo groupadd --force --system lxd
+          sudo usermod -aG lxd "$USER"
+          snap list lxd >/dev/null 2>&1 || sudo snap install lxd
+          sudo lxd init --auto
+          sudo iptables -P FORWARD ACCEPT  # o Docker do runner bloqueia a rede do LXD
+          sudo snap install snapcraft --classic
+          sg lxd -c 'snapcraft pack --verbose'
+          echo "snap=$(ls pdf-atelier_*.snap)" >> "$GITHUB_OUTPUT"
 
       - name: Instalar o snap
         run: |
@@ -67,16 +78,13 @@ jobs:
           D=$(sudo journalctl -k --no-pager | grep DENIED | grep pdf-atelier | grep -oE 'operation="[^"]*"|name="[^"]*"' | paste -sd' ' | cut -c1-1500)
           echo "::notice title=apparmor::${D:-nenhum}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: snap-${{ matrix.os }}
           path: ${{ steps.build.outputs.snap }}
 
       - name: Enviar à loja (canal edge)
         if: github.event_name == 'push' && env.STORE_LOGIN != ''
-        uses: snapcore/action-publish@v1
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.STORE_LOGIN }}
-        with:
-          snap: ${{ steps.build.outputs.snap }}
-          release: edge
+        run: snapcraft upload --release=edge "${{ steps.build.outputs.snap }}"
