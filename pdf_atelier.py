@@ -2,7 +2,7 @@
 """PDF Atelier – ferramentas de PDF (GTK4). Interface em português e inglês."""
 import copy, io, math, os, re, shutil, subprocess, sys, threading
 from collections import OrderedDict
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 
 # ───────────── idioma (pt / en) ─────────────
 def _detect():
@@ -109,7 +109,7 @@ gi.require_version("Gtk", "4.0"); gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gtk, Gdk, Gio, GLib, GObject, Pango, PangoCairo
 import cairo
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import (ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject, NameObject, TextStringObject)
+from pypdf.generic import (ArrayObject, BooleanObject, DecodedStreamObject, DictionaryObject, FloatObject, NameObject, TextStringObject)
 
 APP = "PDF Atelier"
 
@@ -167,9 +167,7 @@ def split(fs, o, od):
             groups = [parse_ranges(g, N) for g in o["intervalos"].split(";") if g.strip()]
             if not groups: raise ValueError(_("Informe os intervalos, por exemplo 1-3;4-6"))
         for k, g in enumerate(groups, 1):
-            w = PdfWriter()
-            for i in g: w.add_page(r.pages[i])
-            save(w, uniq(od, f"{stem(f)}-{'parte' if LANG == 'pt' else 'part'}{k}.pdf")); n += 1
+            arrange([(f, i, 0) for i in g], uniq(od, f"{stem(f)}-{'parte' if LANG == 'pt' else 'part'}{k}.pdf"), {f: r}); n += 1
     return _f("{n} arquivos criados", n=n)
 
 def pick(keep):
@@ -178,9 +176,7 @@ def pick(keep):
             r = PdfReader(f); N = len(r.pages); sel = parse_ranges(o["paginas"], N)
             idx = sel if keep else [i for i in range(N) if i not in set(sel)]
             if not idx: raise ValueError(_("Nenhuma página restaria no arquivo"))
-            w = PdfWriter()
-            for i in idx: w.add_page(r.pages[i])
-            save(w, uniq(od, f"{stem(f)}-{'extracted' if keep else 'edited'}.pdf"))
+            arrange([(f, i, 0) for i in idx], uniq(od, f"{stem(f)}-{'extracted' if keep else 'edited'}.pdf"), {f: r})
         return _("Pronto")
     return run
 
@@ -189,11 +185,7 @@ def rotate(fs, o, od):
     for f in fs:
         r = PdfReader(f); N = len(r.pages)
         sel = set(parse_ranges(o["paginas"], N)) if o["paginas"].strip() else set(range(N))
-        w = PdfWriter()
-        for i, p in enumerate(r.pages):
-            if i in sel: p.rotate(a)
-            w.add_page(p)
-        save(w, uniq(od, f"{stem(f)}-rotated.pdf"))
+        arrange([(f, i, a if i in sel else 0) for i in range(N)], uniq(od, f"{stem(f)}-rotated.pdf"), {f: r})
     return _("Pronto")
 
 Q = {"Máxima (menor arquivo)": "/screen", "Equilibrada": "/ebook", "Alta qualidade": "/printer", "Personalizada": None}
@@ -245,9 +237,7 @@ def unlock(fs, o, od):
         r = PdfReader(f)
         if r.is_encrypted and r.decrypt(o["senha"]) == 0:
             raise ValueError(_f("Senha incorreta para {name}", name=os.path.basename(f)))
-        w = PdfWriter()
-        for p in r.pages: w.add_page(p)
-        save(w, uniq(od, f"{stem(f)}-unlocked.pdf"))
+        arrange([(f, i, 0) for i in range(len(r.pages))], uniq(od, f"{stem(f)}-unlocked.pdf"), {f: r})
     return _("Pronto")
 
 def to_images(fs, o, od):
@@ -548,14 +538,64 @@ def stamp(reader, draws, dest):
     for k, i in enumerate(draws): put_form(w, w.pages[i], make_form(w, drawn.pages[k]), geo[i])
     save(w, dest)
 
-def arrange(pages, dest):
-    """Grava em dest as páginas (arquivo, índice, giro) na ordem dada."""
-    readers = {}; w = PdfWriter()
+def arrange(pages, dest, readers=None):
+    """Grava em dest as páginas (arquivo, índice, giro) na ordem dada. readers: arquivos que já estão abertos."""
+    readers = dict(readers or {}); w = PdfWriter(); forms = Forms(w)
     for path, n, rot in pages:
         if path not in readers: readers[path] = open_pdf(path)
-        pg = w.add_page(readers[path].pages[n])
+        src = readers[path].pages[n]; pg = w.add_page(src); forms.add(path, readers[path], n, src, pg)
         if rot: pg.rotate(rot)
-    save(w, dest)
+    forms.finish(); save(w, dest)
+
+class Forms:
+    """O pypdf copia as páginas sem o formulário a que os campos pertencem, e eles deixam de ser editáveis.
+    Aqui o formulário é remontado só com os campos das páginas copiadas."""
+    LINKS = ("/Parent", "/Kids", "/P")
+    def __init__(s, w): s.w, s.fields, s.groups, s.names, s.count, s.dr, s.need = w, ArrayObject(), {}, {}, {}, {}, False
+
+    def add(s, path, reader, n, src, pg):
+        copy_n = s.count[path, n] = s.count.get((path, n), 0) + 1  # a mesma página pode entrar mais de uma vez
+        af = dget(reader.trailer["/Root"], "/AcroForm"); old, new = dget(src, "/Annots"), dget(pg, "/Annots")
+        if not af or not old or len(old) != len(new): return
+        N = NameObject; annots = ArrayObject(); used = False
+        for a, c in zip((x.get_object() for x in old), list(new)):
+            if not isinstance(a, dict) or a.get("/Subtype") != "/Widget" or inherited(a, "/FT") in (None, "/Sig"):
+                annots.append(c); continue  # uma assinatura digital não vale mais depois de mexer no arquivo
+            d = DictionaryObject({k: v for k, v in c.get_object().items() if k not in s.LINKS}); ref = s.w._add_object(d)
+            d[N("/P")] = pg.indirect_reference; annots.append(ref); s.attach(a, d, ref, (path, copy_n), af); used = True
+        if not used: return
+        pg[N("/Annots")] = annots; s.need |= bool(dget(af, "/NeedAppearances") or False)
+        for kind, res in (dget(af, "/DR") or {}).items():
+            res = res.get_object()
+            if not isinstance(res, dict): continue
+            have = s.dr.setdefault(kind, DictionaryObject())
+            for k, v in res.items():
+                if k not in have: have[N(k)] = v.clone(s.w)
+
+    def attach(s, a, d, ref, origin, af):
+        """Liga o campo d (cópia de a) à cópia do seu grupo, criada na primeira vez, ou à raiz do formulário."""
+        N = NameObject; par = dget(a, "/Parent")
+        if par is None:
+            for k in ("/DA", "/Q"):
+                if k not in d and k in af: d[N(k)] = dget(af, k).clone(s.w)
+            name = base = str(dget(a, "/T") or "campo"); i = 2
+            while name in s.names: name = f"{base}-{i}"; i += 1
+            s.names[name] = True; d[N("/T")] = TextStringObject(name); s.fields.append(ref); return
+        r = par.indirect_reference; key = (origin, r.idnum if r else id(par))
+        if key not in s.groups:
+            g = DictionaryObject({N(k): v.clone(s.w, False, s.LINKS) for k, v in par.items() if k not in s.LINKS}); g[N("/Kids")] = ArrayObject()
+            s.groups[key] = gr = s.w._add_object(g); s.attach(par, g, gr, origin, af)
+        d[N("/Parent")] = s.groups[key]; s.groups[key].get_object()["/Kids"].append(ref)
+
+    def finish(s):
+        if not s.fields: return
+        N = NameObject
+        for ref in s.groups.values():  # opção marcada que ficou em uma página apagada
+            g = ref.get_object()
+            if g.get("/FT") == "/Btn" and "/V" in g and all(k.get_object().get("/AS") != g["/V"] for k in g["/Kids"]): g[N("/V")] = N("/Off")
+        af = DictionaryObject({N("/Fields"): s.fields, N("/DR"): DictionaryObject({N(k): v for k, v in s.dr.items()})})
+        if s.need: af[N("/NeedAppearances")] = BooleanObject(True)
+        s.w._root_object[N("/AcroForm")] = s.w._add_object(af)
 
 def write_pdf(doc, dest):
     """Grava em dest o PDF original mais os itens e os campos preenchidos. Os campos continuam editáveis."""

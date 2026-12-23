@@ -19,6 +19,12 @@ Título, resumo e descrição vêm automaticamente do `snap/snapcraft.yaml` no p
 
 **Resumo em português** (site, redes): Organize, preencha, assine, agrupe, comprima e converta arquivos PDF
 
+## Notas da versão 1.2.1
+
+EN: Form fields stay editable after organizing, extracting, deleting, rotating, splitting or unlocking pages.
+
+PT: Os campos de formulário continuam editáveis depois de organizar, extrair, remover, girar, dividir ou desbloquear páginas.
+
 ## Notas da versão 1.2.0
 
 EN: Organize pages with thumbnails (drag to reorder, rotate, delete, insert another PDF). Reusable signatures and undo/redo in Write on PDF. New tools: Recognize text (OCR), Page numbers and Watermark.

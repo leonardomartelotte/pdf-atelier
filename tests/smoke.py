@@ -120,8 +120,71 @@ def organizer(w, ctx):
     assert "".join(text(out).split()) == "BXYDACF", text(out)
     assert [p.rotation for p in r.pages] == [0, 270, 0, 90, 0, 0, 0] and not g.dirty, [p.rotation for p in r.pages]
     pick(0); g.insert([src]); again = saved(g.save); assert "".join(text(again).split()) == "BABCDEFXYDACF"  # o mesmo arquivo duas vezes
+    organize_form(w, ctx, g, pick, saved); tool_forms()
     g.dirty = False
     return os.path.basename(out)
+
+def group_pdf(path):
+    """Três páginas com campo simples, campos agrupados por nome e um grupo de opções espalhado pelas páginas."""
+    N, T, D = NameObject, TextStringObject, DictionaryObject; w = PdfWriter(); pgs = [w.add_blank_page(400, 600) for _i in range(3)]
+    def ap(code):
+        st = DecodedStreamObject(); st.set_data(code)
+        st.update({N("/Subtype"): N("/Form"), N("/BBox"): ArrayObject(FloatObject(v) for v in (0, 0, 20, 20))}); return w._add_object(st)
+    def wid(i, y, **kw):
+        d = D({N("/Type"): N("/Annot"), N("/Subtype"): N("/Widget"), N("/F"): NumberObject(4), N("/P"): pgs[i].indirect_reference,
+               N("/Rect"): ArrayObject(FloatObject(v) for v in (50, y, 250 if "FT" in kw else 70, y + 20))})
+        d.update({N("/" + k): v for k, v in kw.items()}); r = w._add_object(d); pgs[i].setdefault(N("/Annots"), ArrayObject()).append(r); return r
+    one = wid(0, 500, FT=N("/Tx"), T=T("nome"), V=T("Ana")); person = w._add_object(D({N("/T"): T("pessoa")}))
+    person.get_object()[N("/Kids")] = ArrayObject([wid(0, 450, FT=N("/Tx"), T=T("rua"), Parent=person), wid(1, 450, FT=N("/Tx"), T=T("cep"), V=T("SEGREDO"), Parent=person)])
+    radio = w._add_object(D({N("/T"): T("op"), N("/FT"): N("/Btn"), N("/Ff"): NumberObject(1 << 15), N("/V"): N("/S1")}))
+    radio.get_object()[N("/Kids")] = ArrayObject([wid(i, 400, Parent=radio, AS=N("/S1" if i == 1 else "/Off"), AP=D({N("/N"): D({
+        N(f"/S{i}"): ap(b"2 2 16 16 re f"), N("/Off"): ap(b"2 2 16 16 re S")})})) for i in range(3)])
+    w._root_object[N("/AcroForm")] = w._add_object(D({N("/Fields"): ArrayObject([one, person, radio]), N("/DA"): T("/Helv 12 Tf 0 g")})); w.write(path)
+
+def form_fields(path):
+    """Nome completo → valor de cada campo; confere se todo campo está em uma página e aponta para ela."""
+    r = PdfReader(path); at = {a.idnum: p.indirect_reference.idnum for p in r.pages for a in m.dget(p, "/Annots") or []}; out = {}
+    def walk(refs, pre):
+        for ref in refs:
+            f = ref.get_object(); n = pre + str(f.get("/T", ""))
+            if "/Kids" in f and any("/T" in k.get_object() for k in f["/Kids"]): walk(f["/Kids"], n + "."); continue
+            assert n not in out, ("nome repetido", n); out[n] = f.get("/V"); assert m.inherited(f, "/FT") != "/Tx" or m.inherited(f, "/DA"), n
+            for k in f.get("/Kids", [ref]): assert at[k.idnum] == k.get_object().raw_get("/P").idnum, n
+    walk(m.dget(m.dget(r.trailer["/Root"], "/AcroForm"), "/Fields"), ""); return out
+
+def tool_forms():
+    """As ferramentas que copiam páginas também mantêm os campos editáveis."""
+    src = os.path.join(W, "ferr.pdf"); group_pdf(src); P = lambda n: os.path.join(W, n); full = {"nome": "Ana", "pessoa.rua": None, "pessoa.cep": "SEGREDO", "op": "/S1"}
+    def run(fn, name, want, **o):
+        fn([src if name != "ferr-protected-unlocked.pdf" else P("ferr-protected.pdf")], o, W); got = form_fields(P(name)); assert got == want, (name, got)
+    m.pick(True)([src], {"paginas": "3,1"}, W); assert form_fields(P("ferr-extracted.pdf")) == {"nome": "Ana", "pessoa.rua": None, "op": "/Off"}
+    run(m.pick(False), "ferr-edited.pdf", {"pessoa.cep": "SEGREDO", "op": "/S1"}, paginas="1")
+    run(m.rotate, "ferr-rotated.pdf", full, angulo="90°", paginas="2"); assert [p.rotation for p in PdfReader(P("ferr-rotated.pdf")).pages] == [0, 90, 0]
+    part = "parte" if m.LANG == "pt" else "part"
+    run(m.split, f"ferr-{part}2.pdf", {"pessoa.cep": "SEGREDO", "op": "/S1"}, modo="Uma página por arquivo", intervalos="")
+    assert form_fields(P(f"ferr-{part}1.pdf")) == {"nome": "Ana", "pessoa.rua": None, "op": "/Off"}
+    m.protect([src], {"senha": "abc"}, W); run(m.unlock, "ferr-protected-unlocked.pdf", full, senha="abc")
+    assert not PdfReader(P("ferr-protected-unlocked.pdf")).is_encrypted
+
+def organize_form(w, ctx, g, pick, saved):
+    """Os campos continuam editáveis depois de organizar, e nada das páginas apagadas fica no arquivo."""
+    src = os.path.join(W, "grupo.pdf"); group_pdf(src); g.open(src)
+    pick(2); g.move_to(0); out = saved(g.save)
+    assert form_fields(out) == {"nome": "Ana", "pessoa.rua": None, "pessoa.cep": "SEGREDO", "op": "/S1"}, form_fields(out)
+    e = w.editor; w.select(m.WRITE); e.open(out); e.go_page(1); f = e.page["fields"]; assert len(f) == 3, f  # preenche o arquivo organizado
+    e.click(f[1]["x"] + 5, f[1]["y"] + 5); e.tv.get_buffer().set_text("Rua Nova"); e.finish(); f = e.page["fields"][2]; e.click(f["x"] + 5, f["y"] + 5)
+    before = set(os.listdir(W)); e.save(); until(ctx, e.go.get_sensitive); assert e.status.has_css_class("ok"), e.status.get_label()
+    got = form_fields(os.path.join(W, (set(os.listdir(W)) - before).pop())); assert (got["pessoa.rua"], got["op"]) == ("Rua Nova", "/S0"), got
+    w.select(m.ORGANIZE); g.open(src); pick(1); g.delete(); out = saved(g.save)
+    assert form_fields(out) == {"nome": "Ana", "pessoa.rua": None, "op": "/Off"}, form_fields(out)
+    r = PdfReader(out); assert "SEGREDO" not in "".join(str(r.get_object(i)) for i in range(1, int(r.trailer["/Size"])))
+    g.open(src); pick(2); g.insert([src]); got = form_fields(saved(g.save))
+    assert got == {k + s if "." not in k else k.replace(".", s + "."): v for s in ("", "-2") for k, v in
+                   (("nome", "Ana"), ("pessoa.rua", None), ("pessoa.cep", "SEGREDO"), ("op", "/S1"))}, got
+    for rot in (0, 90):  # formulário com recorte, giro e XFA: a aparência não muda
+        f = os.path.join(W, f"of{rot}.pdf"); form_pdf(f, rot); g.open(f); g.insert([src]); out = saved(g.save)
+        assert m.render_png(f, 0, 72) == m.render_png(out, 0, 72) and {"nome", "nome-2", "aceito", "uf"} <= set(form_fields(out)), form_fields(out)
+    e.dirty = False
 
 def history(w, ctx):
     """Desfazer/refazer e assinaturas no editor."""

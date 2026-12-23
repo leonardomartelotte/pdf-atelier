@@ -1,7 +1,7 @@
 name: pdf-atelier
 title: PDF Atelier
 base: core24
-version: '1.2.0'
+version: '1.2.1'
 summary: Organize, fill in, sign, merge, compress and convert PDF files
 description: |
   PDF Atelier is a simple, fast and fully offline toolbox for PDF files.

@@ -35,7 +35,7 @@ Alternativa, em um Ubuntu:
 sudo snap install lxd && sudo lxd init --auto && sudo snap install snapcraft --classic
 ```
 ```bash
-snapcraft pack && snapcraft login && snapcraft upload --release=edge pdf-atelier_1.2.0_amd64.snap
+snapcraft pack && snapcraft login && snapcraft upload --release=edge pdf-atelier_1.2.1_amd64.snap
 ```
 
 ## 5. Teste em um Ubuntu de verdade (obrigatório antes do stable)
