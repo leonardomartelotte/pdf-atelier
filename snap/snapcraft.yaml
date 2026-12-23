@@ -1,8 +1,8 @@
 name: pdf-atelier
 title: PDF Atelier
 base: core24
-version: '1.1.0'
-summary: Fill in, merge, split, compress, protect and convert PDF files
+version: '1.2.0'
+summary: Organize, fill in, sign, merge, compress and convert PDF files
 description: |
   PDF Atelier is a simple, fast and fully offline toolbox for PDF files.
   Pick a tool, drop your files, press Run. Your originals are never changed:
@@ -10,13 +10,17 @@ description: |
 
   What you can do:
 
+  * Organize pages: see every page, drag to reorder, rotate, delete and
+    insert pages from another PDF
   * Write on a PDF: fill in forms, type anywhere on the page, add images
-    such as a signature or a stamp
+  * Sign: draw or import your signature once and reuse it with a click
+  * Recognize text (OCR) to make scanned PDFs searchable, in English and Portuguese
   * Merge several PDFs into one, in the order you choose
   * Split a PDF page by page or by custom ranges
   * Compress with ready-made levels or fine control (image resolution,
     JPEG quality, grayscale, web optimization)
   * Extract, delete or rotate pages
+  * Add page numbers or a text watermark
   * Protect a PDF with a password (AES-256), or remove a password you know
   * Turn PDF pages into PNG or JPEG images
   * Combine images (PNG, JPEG, WebP, BMP) into a PDF
@@ -35,7 +39,9 @@ description: |
   Escolha a ferramenta, solte os arquivos e clique em Executar. Os originais nunca
   são alterados: cada resultado é salvo como um arquivo novo.
 
-  Escreva direto no PDF para preencher formulários e adicionar imagens, como uma assinatura.
+  Organize as páginas vendo as miniaturas: arraste, gire, apague e junte outro PDF.
+  Escreva direto no PDF para preencher formulários, adicionar imagens e aplicar sua assinatura.
+  Torne PDFs escaneados pesquisáveis (OCR), numere as páginas e aplique marca d'água.
   Agrupe, divida, comprima, extraia, remova e gire páginas, proteja com senha (AES-256)
   ou remova uma senha que você conhece, e converta de e para imagens.
 
@@ -44,7 +50,8 @@ description: |
 
   ---
 
-  PDF Atelier is MIT licensed. It bundles Ghostscript (AGPL-3.0) and Poppler (GPL).
+  PDF Atelier is MIT licensed. It bundles Ghostscript (AGPL-3.0),
+  Poppler (GPL) and Tesseract (Apache-2.0).
 license: MIT
 grade: stable
 confinement: strict
@@ -77,6 +84,9 @@ parts:
       - python3-pil
       - ghostscript
       - poppler-utils
+      - tesseract-ocr
+      - tesseract-ocr-por
+      - tesseract-ocr-eng
     override-build: |
       install -Dm755 pdf_atelier.py "$CRAFT_PART_INSTALL/usr/lib/pdf-atelier/pdf_atelier.py"
       install -Dm755 snap/local/launcher.sh "$CRAFT_PART_INSTALL/bin/pdf-atelier"

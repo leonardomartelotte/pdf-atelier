@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """PDF Atelier – ferramentas de PDF (GTK4). Interface em português e inglês."""
-import copy, io, os, re, shutil, subprocess, sys, threading
-VERSION = "1.1.0"
+import copy, io, math, os, re, shutil, subprocess, sys, threading
+from collections import OrderedDict
+VERSION = "1.2.0"
 
 # ───────────── idioma (pt / en) ─────────────
 def _detect():
@@ -58,14 +59,43 @@ EN = {
  "Solte um PDF aqui ou": "Drop a PDF here or", "Escolher PDF": "Choose PDF", "Abrir outro": "Open another",
  "Clique na página para escrever. Arraste para mover.": "Click the page to type. Drag to move.",
  "Página anterior": "Previous page", "Próxima página": "Next page", "Diminuir zoom": "Zoom out", "Aumentar zoom": "Zoom in",
- "Adicionar imagem": "Add image", "Tamanho da letra": "Font size", "Cor da letra": "Text color",
+ "Adicionar imagem": "Add image", "Imagem": "Image", "Tamanho da letra": "Font size", "Cor da letra": "Text color",
  "Preto": "Black", "Azul": "Blue", "Vermelho": "Red", "Apagar": "Delete", "Salvar PDF": "Save PDF",
  "Apagar o texto ou a imagem selecionada": "Delete the selected text or image",
  "Escreva algo ou adicione uma imagem antes de salvar.": "Type something or add an image before saving.",
  "Este PDF tem senha. Use Desbloquear primeiro.": "This PDF has a password. Use Unlock first.",
  "Abra um PDF primeiro.": "Open a PDF first.",
- "Descartar o que você escreveu?": "Discard what you wrote?",
+ "Descartar as alterações?": "Discard your changes?",
  "As alterações neste PDF ainda não foram salvas.": "The changes to this PDF have not been saved yet.",
+ "Desfazer": "Undo", "Refazer": "Redo",
+ "Numerar páginas": "Page numbers", "Escreve o número em cada página.": "Print a number on every page.",
+ "Posição": "Position", "Embaixo, no centro": "Bottom center", "Embaixo, à direita": "Bottom right",
+ "Embaixo, à esquerda": "Bottom left", "No alto, no centro": "Top center", "No alto, à direita": "Top right",
+ "No alto, à esquerda": "Top left", "Página 1": "Page 1", "Página {n}": "Page {n}",
+ "Começar em (vazio = 1)": "Start at (empty = 1)", "O número inicial deve ser inteiro.": "The starting number must be a whole number.",
+ "Marca d'água": "Watermark", "Escreve um texto translúcido sobre as páginas.": "Print translucent text across the pages.",
+ "Texto": "Text", "CONFIDENCIAL": "CONFIDENTIAL", "Direção": "Direction", "Diagonal": "Diagonal", "Horizontal": "Horizontal",
+ "Cor": "Color", "Cinza": "Gray", "Opacidade (%)": "Opacity (%)", "Escreva o texto da marca d'água.": "Enter the watermark text.",
+ "Reconhecer texto": "Recognize text",
+ "Deixa um PDF escaneado pesquisável (OCR), sem mudar a aparência.": "Make a scanned PDF searchable (OCR) without changing how it looks.",
+ "Idioma do documento": "Document language", "Português e inglês": "Portuguese and English", "Português": "Portuguese", "Inglês": "English",
+ "Tesseract não encontrado. Instale o pacote tesseract-ocr.": "Tesseract not found. Please install the tesseract-ocr package.",
+ "Tesseract falhou: {msg}": "Tesseract failed: {msg}", "Lendo a página {p} de {n}…": "Reading page {p} of {n}…",
+ "{name} já tem texto pesquisável": "{name} already has searchable text",
+ "Organizar páginas": "Organize pages",
+ "Veja as páginas e mude a ordem, gire, apague ou junte outro PDF.": "See the pages and reorder, rotate, delete or add another PDF.",
+ "Arraste para mudar a ordem. Use Ctrl ou Shift para selecionar várias.": "Drag to reorder. Use Ctrl or Shift to select several.",
+ "Mover para trás": "Move back", "Mover para a frente": "Move forward",
+ "Girar para a esquerda": "Rotate left", "Girar para a direita": "Rotate right",
+ "Inserir PDF": "Insert PDF", "Inserir as páginas de outro PDF depois da seleção": "Insert another PDF's pages after the selection",
+ "Apagar as páginas selecionadas": "Delete the selected pages", "Salvar seleção": "Save selection",
+ "Salvar só as páginas selecionadas em um PDF novo": "Save only the selected pages as a new PDF",
+ "{n} páginas": "{n} pages", "{k} de {n}": "{k} of {n}",
+ "Mude algo antes de salvar.": "Change something before saving.",
+ "Assinatura": "Signature", "Usar ou criar uma assinatura": "Use or create a signature", "Usar esta assinatura": "Use this signature",
+ "Desenhar assinatura": "Draw signature", "Importar imagem": "Import image", "Remover esta assinatura": "Remove this signature",
+ "Nenhuma assinatura salva": "No saved signatures", "Assine no quadro com o mouse, a caneta ou o dedo.": "Sign in the box with a mouse, pen or finger.",
+ "Limpar": "Clear", "Salvar assinatura": "Save signature", "Não encontrei uma assinatura nesta imagem.": "Could not find a signature in this image.",
  "Descartar": "Discard", "(vazio)": "(empty)",
 }
 def _(s): return s if LANG == "pt" else EN.get(s, s)
@@ -76,7 +106,7 @@ if "--version" in sys.argv:
 
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("PangoCairo", "1.0")
-from gi.repository import Gtk, Gdk, Gio, GLib, Pango, PangoCairo
+from gi.repository import Gtk, Gdk, Gio, GLib, GObject, Pango, PangoCairo
 import cairo
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject, NameObject, TextStringObject)
@@ -100,6 +130,11 @@ def uniq(od, name):
 
 def save(w, p):
     with open(p, "wb") as fh: w.write(fh)
+
+def open_pdf(path):
+    r = PdfReader(path)
+    if r.is_encrypted and r.decrypt("") == 0: raise ValueError(_("Este PDF tem senha. Use Desbloquear primeiro."))
+    return r
 
 def parse_ranges(s, n):
     pages = []
@@ -228,6 +263,65 @@ def from_images(fs, o, od):
     p = uniq(od, "images.pdf"); ims[0].save(p, save_all=True, append_images=ims[1:])
     return _f("Criado {name}", name=os.path.basename(p))
 
+def pages_or_all(o, n): return sorted(set(parse_ranges(o["paginas"], n))) if o["paginas"].strip() else list(range(n))
+
+def number(fs, o, od):
+    try: first = int(o["inicio"].strip() or 1)
+    except ValueError: raise ValueError(_("O número inicial deve ser inteiro."))
+    top, side = o["posicao"].startswith("No alto"), o["posicao"].split()[-1]
+    for f in fs:
+        r = open_pdf(f); sel = pages_or_all(o, len(r.pages)); last = first + len(sel) - 1
+        def drawer(k):
+            text = {"1": f"{k}", "1 / 10": f"{k} / {last}"}.get(o["formato"]) or _f("Página {n}", n=k)
+            def draw(cr, w, h):
+                l = text_layout(cr, text, 10); tw, th = layout_size(l); gap = min(28, w / 12, h / 12)
+                x = {"centro": (w - tw) / 2, "direita": w - tw - gap, "esquerda": gap}[side]
+                cr.move_to(x, gap - th / 2 if top else h - gap - th / 2); PangoCairo.show_layout(cr, l)
+            return draw
+        stamp(r, {i: drawer(first + k) for k, i in enumerate(sel)}, uniq(od, f"{stem(f)}-{'numerado' if LANG == 'pt' else 'numbered'}.pdf"))
+    return _("Pronto")
+
+INKS = {"Cinza": (0.45, 0.45, 0.45), "Preto": (0, 0, 0), "Azul": (0.05, 0.2, 0.7), "Vermelho": (0.8, 0.05, 0.05)}
+def watermark(fs, o, od):
+    text = o["texto"].strip()
+    if not text: raise ValueError(_("Escreva o texto da marca d'água."))
+    def draw(cr, w, h):
+        diag = o["direcao"] == "Diagonal"; tw, th = layout_size(text_layout(cr, text, 100))
+        size = 100 * min((math.hypot(w, h) if diag else w) * 0.72 / tw, min(w, h) * 0.3 / th)
+        l = text_layout(cr, text, size); tw, th = layout_size(l)
+        cr.translate(w / 2, h / 2)
+        if diag: cr.rotate(-math.atan2(h, w))
+        cr.set_source_rgba(*INKS[o["cor"]], o["opacidade"] / 100); cr.move_to(-tw / 2, -th / 2); PangoCairo.show_layout(cr, l)
+    for f in fs:
+        r = open_pdf(f)
+        stamp(r, {i: draw for i in pages_or_all(o, len(r.pages))}, uniq(od, f"{stem(f)}-{'marcado' if LANG == 'pt' else 'watermarked'}.pdf"))
+    return _("Pronto")
+
+OCR = {"Português e inglês": "por+eng", "Português": "por", "Inglês": "eng"}
+def ocr(fs, o, od):
+    """Põe uma camada de texto invisível sobre as páginas que são só imagem; o resto do arquivo não muda."""
+    if not shutil.which("tesseract"): raise RuntimeError(_("Tesseract não encontrado. Instale o pacote tesseract-ocr."))
+    if not shutil.which("pdftoppm"): raise RuntimeError(_("Poppler não encontrado. Instale o pacote poppler-utils."))
+    out = []
+    for f in fs:
+        r = open_pdf(f); N = len(r.pages)
+        texts = subprocess.run(["pdftotext", f, "-"], capture_output=True, text=True, errors="replace").stdout.split("\f")
+        # até 20 letras pode ser só um carimbo ou o número da página
+        todo = [i for i in range(N) if i >= len(texts) or len("".join(texts[i].split())) < 20]
+        if not todo: out.append(_f("{name} já tem texto pesquisável", name=os.path.basename(f))); continue
+        w = PdfWriter(clone_from=r)
+        for i in todo:
+            o["say"](_f("Lendo a página {p} de {n}…", p=i + 1, n=N))
+            W, H, m = geometry(w.pages[i]); ppi = max(1, int(min(300, 72 * 10000 / max(W, H))))
+            t = subprocess.run(["tesseract", "stdin", "stdout", "-l", OCR[o["idioma"]], "--dpi", str(max(70, ppi)), "-c", "textonly_pdf=1", "pdf"],
+                               input=render_png(f, i, ppi, "-gray"), capture_output=True)
+            if t.returncode or not t.stdout: raise RuntimeError(_f("Tesseract falhou: {msg}", msg=t.stderr.decode(errors="replace")[-300:]))
+            layer = PdfReader(io.BytesIO(t.stdout)).pages[0]
+            put_form(w, w.pages[i], make_form(w, layer), m, W / float(layer.mediabox.width), H / float(layer.mediabox.height))
+        p = uniq(od, f"{stem(f)}-{'pesquisavel' if LANG == 'pt' else 'searchable'}.pdf"); save(w, p)
+        out.append(_f("Criado {name}", name=os.path.basename(p)))
+    return "; ".join(out)
+
 PG = ("paginas", "Páginas (ex.: 1-3,5,8-)", "entry", "1-3,5")
 CUSTOM = ("nivel", "Personalizada")
 # nome, descrição, tipo de arquivo, campos, função, usa todos os arquivos juntos
@@ -255,8 +349,19 @@ TOOLS = [
      [("fmt", "Formato", "choice", ["png", "jpeg"]), ("dpi", "Resolução", "choice", ["72 dpi", "150 dpi", "300 dpi"])],
      to_images, False),
     ("Imagens em PDF", "Junta imagens em um PDF, uma por página.", "img", [], from_images, True),
+    ("Numerar páginas", "Escreve o número em cada página.", "pdf",
+     [("posicao", "Posição", "choice", ["Embaixo, no centro", "Embaixo, à direita", "Embaixo, à esquerda",
+                                        "No alto, no centro", "No alto, à direita", "No alto, à esquerda"]),
+      ("formato", "Formato", "choice", ["1", "1 / 10", "Página 1"]),
+      ("inicio", "Começar em (vazio = 1)", "entry", "1"), ("paginas", "Páginas (vazio = todas)", "entry", "")], number, False),
+    ("Marca d'água", "Escreve um texto translúcido sobre as páginas.", "pdf",
+     [("texto", "Texto", "entry", "CONFIDENCIAL"), ("direcao", "Direção", "choice", ["Diagonal", "Horizontal"]),
+      ("cor", "Cor", "choice", list(INKS)), ("opacidade", "Opacidade (%)", "scale", (5, 100, 20)),
+      ("paginas", "Páginas (vazio = todas)", "entry", "")], watermark, False),
+    ("Reconhecer texto", "Deixa um PDF escaneado pesquisável (OCR), sem mudar a aparência.", "pdf",
+     [("idioma", "Idioma do documento", "choice", list(OCR))], ocr, False),
 ]
-WRITE = len(TOOLS)  # posição no menu do editor, que tem tela própria
+WRITE, ORGANIZE = len(TOOLS), len(TOOLS) + 1  # posições no menu das ferramentas que têm tela própria
 EXT = {"pdf": (".pdf",), "img": (".png", ".jpg", ".jpeg", ".webp", ".bmp")}
 
 # ───────────── escrever no PDF: modelo ─────────────
@@ -332,8 +437,7 @@ def color(c):
 
 class Doc:
     def __init__(s, path):
-        s.path = path; r = PdfReader(path)
-        if r.is_encrypted and r.decrypt("") == 0: raise ValueError(_("Este PDF tem senha. Use Desbloquear primeiro."))
+        s.path = path; r = open_pdf(path)
         s.pages = []; s.values = {}
         for pg in r.pages:
             W, H, m = geometry(pg); fs = read_fields(pg, W, H, m)
@@ -413,6 +517,46 @@ def load_image(path):
         b = io.BytesIO(); im.convert("RGB").save(b, "JPEG", quality=92); sf.set_mime_data(cairo.MIME_TYPE_JPEG, b.getvalue())
     return sf
 
+def stream(data): st = DecodedStreamObject(); st.set_data(data); return st
+
+def make_form(w, src_pg):
+    """Transforma uma página de outro PDF em um objeto que pode ser desenhado nas páginas de w."""
+    N = NameObject; c = src_pg.get_contents(); form = stream(c.get_data() if c is not None else b"").flate_encode()
+    form.update({N("/Type"): N("/XObject"), N("/Subtype"): N("/Form"), N("/BBox"): ArrayObject(FloatObject(v) for v in src_pg.mediabox),
+                 N("/Resources"): w._add_object((inherited(src_pg, "/Resources") or DictionaryObject()).clone(w))})
+    if "/Group" in src_pg: form[N("/Group")] = w._add_object(dget(src_pg, "/Group").clone(w))
+    return form
+
+def put_form(w, pg, form, m, sx=1, sy=1):
+    """Desenha form por cima da página, na posição em que ela aparece na tela."""
+    N = NameObject; res = DictionaryObject(); res.update(dict((inherited(pg, "/Resources") or {}).items()))
+    xo = DictionaryObject(); xo.update(dict((dget(res, "/XObject") or {}).items()))
+    name = "/PdfAtelier"
+    while name in xo: name += "x"
+    xo[N(name)] = w._add_object(form); res[N("/XObject")] = xo; pg[N("/Resources")] = res
+    old = pg.get("/Contents"); real = dget(pg, "/Contents")
+    body = [] if real is None else list(real) if isinstance(real, list) else [old]
+    cm = " ".join(f"{v:.4f}" for v in (m[0] * sx, m[1] * sx, m[2] * sy, m[3] * sy, m[4], m[5]))
+    pg[N("/Contents")] = ArrayObject([w._add_object(stream(b"q\n")), *body, w._add_object(stream(f"\nQ\nq {cm} cm {name} Do Q\n".encode()))])
+
+def stamp(reader, draws, dest):
+    """Grava em dest o PDF com o desenho de draws[i](cr, largura, altura) sobre cada página i."""
+    w = PdfWriter(clone_from=reader); buf = io.BytesIO(); sf = cairo.PDFSurface(buf, 10, 10); cr = cairo.Context(sf); geo = {}
+    for i, draw in draws.items():
+        W, H, geo[i] = geometry(w.pages[i]); sf.set_size(W, H); cr.save(); draw(cr, W, H); cr.restore(); cr.show_page()
+    sf.finish(); drawn = PdfReader(buf)
+    for k, i in enumerate(draws): put_form(w, w.pages[i], make_form(w, drawn.pages[k]), geo[i])
+    save(w, dest)
+
+def arrange(pages, dest):
+    """Grava em dest as páginas (arquivo, índice, giro) na ordem dada."""
+    readers = {}; w = PdfWriter()
+    for path, n, rot in pages:
+        if path not in readers: readers[path] = open_pdf(path)
+        pg = w.add_page(readers[path].pages[n])
+        if rot: pg.rotate(rot)
+    save(w, dest)
+
 def write_pdf(doc, dest):
     """Grava em dest o PDF original mais os itens e os campos preenchidos. Os campos continuam editáveis."""
     buf = io.BytesIO(); sf = cairo.PDFSurface(buf, 10, 10); cr = cairo.Context(sf); jobs = []
@@ -429,13 +573,8 @@ def write_pdf(doc, dest):
     if src.is_encrypted: src.decrypt("")
     w = PdfWriter(clone_from=src); drawn = PdfReader(buf) if jobs else None
     N, A, F = NameObject, ArrayObject, FloatObject
-    def stream(data): st = DecodedStreamObject(); st.set_data(data); return st
     for k, (i, f) in enumerate(jobs):
-        src_pg = drawn.pages[k]; c = src_pg.get_contents()
-        form = stream(c.get_data() if c is not None else b"").flate_encode()
-        form.update({N("/Type"): N("/XObject"), N("/Subtype"): N("/Form"), N("/BBox"): A(F(v) for v in src_pg.mediabox),
-                     N("/Resources"): w._add_object((inherited(src_pg, "/Resources") or DictionaryObject()).clone(w))})
-        if "/Group" in src_pg: form[N("/Group")] = w._add_object(dget(src_pg, "/Group").clone(w))
+        form = make_form(w, drawn.pages[k])
         pg = w.pages[i]
         if f:
             a = dget(pg, "/Annots")[f["annot"]].get_object()
@@ -445,15 +584,7 @@ def write_pdf(doc, dest):
             hd = holder(a); hd[N("/V")] = TextStringObject(doc.values[f["key"]])
             for o in (hd, a): o.pop("/RV", None); o.pop("/I", None)
             continue
-        res = DictionaryObject(); res.update(dict((inherited(pg, "/Resources") or {}).items()))
-        xo = DictionaryObject(); xo.update(dict((dget(res, "/XObject") or {}).items()))
-        name = "/PdfAtelier"
-        while name in xo: name += "x"
-        xo[N(name)] = w._add_object(form); res[N("/XObject")] = xo; pg[N("/Resources")] = res
-        old = pg.get("/Contents"); real = dget(pg, "/Contents")
-        body = [] if real is None else list(real) if isinstance(real, list) else [old]
-        m = " ".join(f"{v:.4f}" for v in doc.pages[i]["m"])
-        pg[N("/Contents")] = A([w._add_object(stream(b"q\n")), *body, w._add_object(stream(f"\nQ\nq {m} cm {name} Do Q\n".encode()))])
+        put_form(w, pg, form, doc.pages[i]["m"])
     for i, p in enumerate(doc.pages):
         for f in p["fields"]:
             if f["kind"] == "/Btn" and doc.changed(f):
@@ -464,11 +595,52 @@ def write_pdf(doc, dest):
         if af is not None: af.pop("/XFA", None)  # a cópia XFA ficaria com os valores antigos
     save(w, dest)
 
-def render_page(path, n, ppi):
-    r = subprocess.run(["pdftoppm", "-png", "-cropbox", "-r", f"{ppi:.2f}", "-f", str(n + 1), "-l", str(n + 1), "-singlefile", path],
+def render_png(path, n, ppi, *extra):
+    r = subprocess.run(["pdftoppm", "-png", "-cropbox", *extra, "-r", f"{ppi:.2f}", "-f", str(n + 1), "-l", str(n + 1), "-singlefile", path],
                        capture_output=True)
     if r.returncode or not r.stdout: raise RuntimeError(r.stderr.decode(errors="replace")[-300:])
-    return cairo.ImageSurface.create_from_png(io.BytesIO(r.stdout))
+    return r.stdout
+
+def render_page(path, n, ppi): return cairo.ImageSurface.create_from_png(io.BytesIO(render_png(path, n, ppi)))
+
+# ───────────── assinaturas guardadas (só neste computador) ─────────────
+def sign_dir():
+    d = os.path.join(GLib.get_user_data_dir(), "pdf-atelier", "signatures"); os.makedirs(d, mode=0o700, exist_ok=True); return d
+
+def signatures(): d = sign_dir(); return sorted(os.path.join(d, n) for n in os.listdir(d) if n.endswith(".png"))
+
+def keep_signature(png):
+    p = uniq(sign_dir(), "signature.png")
+    with open(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as fh: fh.write(png)
+    return p
+
+def ink(cr, strokes, rgb, width=2.6):
+    cr.set_source_rgb(*rgb); cr.set_line_width(width); cr.set_line_cap(cairo.LINE_CAP_ROUND); cr.set_line_join(cairo.LINE_JOIN_ROUND)
+    for st in strokes:
+        cr.move_to(*st[0]); px, py = st[0]
+        for (ax, ay), (bx, by) in zip(st[1:], st[2:]):  # curvas passando pelo meio dos pontos, para suavizar o traço
+            mx, my = (ax + bx) / 2, (ay + by) / 2
+            cr.curve_to(px + (ax - px) * 2 / 3, py + (ay - py) * 2 / 3, mx + (ax - mx) * 2 / 3, my + (ay - my) * 2 / 3, mx, my); px, py = mx, my
+        cr.line_to(*st[-1]); cr.stroke()
+
+def strokes_png(strokes, rgb):
+    xs, ys = [p[0] for st in strokes for p in st], [p[1] for st in strokes for p in st]; pad, k = 4, 4
+    sf = cairo.ImageSurface(cairo.FORMAT_ARGB32, int((max(xs) - min(xs) + 2 * pad) * k) + 1, int((max(ys) - min(ys) + 2 * pad) * k) + 1)
+    cr = cairo.Context(sf); cr.scale(k, k); cr.translate(pad - min(xs), pad - min(ys)); ink(cr, strokes, rgb)
+    b = io.BytesIO(); sf.write_to_png(b); return b.getvalue()
+
+def image_signature(path):
+    """Recorta a assinatura de uma imagem; se o fundo for papel, ele fica transparente."""
+    from PIL import Image, ImageOps
+    im = ImageOps.exif_transpose(Image.open(path)); im.thumbnail((2000, 2000)); im = im.convert("RGBA")
+    if im.getchannel("A").getextrema()[0] > 250:
+        g = im.convert("L"); hist = g.histogram(); half = im.width * im.height / 2; acc = paper = 0
+        while acc < half: acc += hist[paper]; paper += 1  # o papel ocupa a maior parte: a mediana é o tom dele
+        lo, hi = paper * 0.45, paper * 0.8
+        im.putalpha(g.point([round(255 * min(1, max(0, (hi - v) / max(1, hi - lo)))) for v in range(256)]))
+    box = im.getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox()
+    if not box: raise ValueError(_("Não encontrei uma assinatura nesta imagem."))
+    b = io.BytesIO(); im.crop(box).save(b, "PNG"); return b.getvalue()
 
 # ───────────── estilo: branco, cinza, preto e amarelo ─────────────
 CSS = """
@@ -476,7 +648,7 @@ window { background: #F4F4F2; color: #000; }
 .rail { background: #000; padding: 24px 0; }
 .brand { color: #fff; font-size: 26px; font-weight: 800; padding: 0 24px 28px 24px; }
 button.tool { background: none; background-image: none; border: none; box-shadow: none; border-radius: 0;
-              color: #A8A8A5; padding: 12px 24px; font-weight: 600; }
+              color: #A8A8A5; padding: 9px 24px; font-weight: 600; }
 button.tool:hover { color: #fff; background: #1D1D1D; }
 button.tool.on { color: #000; background: #FFD60A; font-weight: 800; }
 .title { font-size: 44px; font-weight: 800; background-image: linear-gradient(to top, #FFD60A 36%, transparent 36%); }
@@ -509,6 +681,16 @@ checkbutton check:checked { background: #FFD60A; color: #000; }
 .board { background: #DCDCD9; border: 1px solid #DCDCD9; }
 button.pick.small { padding: 4px 10px; min-width: 18px; border-width: 1px; }
 spinbutton { border: 1px solid #000; border-radius: 0; background: #fff; box-shadow: none; min-height: 0; }
+gridview { background: #DCDCD9; padding: 10px; }
+gridview > child { background: none; border: 3px solid transparent; border-radius: 0; padding: 8px; margin: 2px; }
+gridview > child:hover { background: #CFCFCC; }
+gridview > child:selected { background: #FFF1A8; border-color: #FFD60A; color: #000; }
+.cell { border-left: 4px solid transparent; border-right: 4px solid transparent; }
+.cell.before { border-left-color: #000; }
+.cell.after { border-right-color: #000; }
+.pad { background: #fff; border: 2px solid #000; }
+button.sign { background: #fff; background-image: none; border: 1px solid #DCDCD9; border-radius: 0; box-shadow: none; padding: 6px; }
+button.sign:hover { background: #FFF1A8; }
 textview.inline, textview.inline text { background: rgba(255,214,10,0.25); padding: 0; }
 textview.inline.field, textview.inline.field text { background: #FFF1A8; }
 """
@@ -524,32 +706,105 @@ def set_status(lab, msg, cls=None):
     lab.set_label(msg); lab.set_tooltip_text(msg or None)
     if cls: lab.add_css_class(cls)
 
-class Editor(Gtk.Box):
-    HANDLE = 12  # px
-    def __init__(s, win):
+class View(Gtk.Box):
+    """Base das telas próprias: cabeçalho, escolha de arquivos, desfazer/refazer e gravação.
+    Quem herda define state(), restore(estado, página), sync(), open(caminho) e finish()."""
+    SMALL = ("pick", "small")
+    def __init__(s, win, title, desc):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=14, hexpand=True)
         for m in ("top", "bottom", "start", "end"): getattr(s, f"set_margin_{m}")(36)
-        s.win, s.doc, s.n, s.zoom, s.img, s.token = win, None, 0, 1.0, None, 0
-        s.sel = s.editing = s.tv = s.drag = None; s.dirty = s.busy = False
-        s.append(Gtk.Label(label=_("Escrever no PDF"), xalign=0, halign=Gtk.Align.START, css_classes=["title"]))
-        s.desc = Gtk.Label(label=_("Preencha formulários, escreva em qualquer lugar e adicione imagens."), xalign=0, css_classes=["desc"])
-        s.append(s.desc)
-
+        s.win = win; s.dirty = s.busy = False; s.hist, s.pos, s.tag, s.saved = [], 0, None, None
+        s.append(Gtk.Label(label=_(title), xalign=0, halign=Gtk.Align.START, css_classes=["title"]))
+        s.desc = Gtk.Label(label=_(desc), xalign=0, css_classes=["desc"], hexpand=True, ellipsize=Pango.EllipsizeMode.END)
+        s.top = Gtk.Box(spacing=6); s.top.append(s.desc); s.append(s.top)
         s.zone = Gtk.Box(spacing=14, css_classes=["zone"])
         s.zone.append(Gtk.Label(label=_("Solte um PDF aqui ou"), hexpand=True, xalign=0))
         s.zone.append(btn(_("Escolher PDF"), s.choose_pdf)); s.append(s.zone)
+        s.undo = btn("↶", lambda: s.step(-1), s.SMALL, _("Desfazer")); s.redo = btn("↷", lambda: s.step(1), s.SMALL, _("Refazer"))
+        s.outb = btn(_("Salvar ao lado do original"), lambda: win.choose_out(None))
+        s.status = Gtk.Label(hexpand=True, xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        s.go = btn(_("Salvar PDF"), s.save, ("go",))
+        k = Gtk.EventControllerKey(); k.connect("key-pressed", s.shortcut); s.add_controller(k)
 
-        s.bar = Gtk.Box(spacing=6); small = ("pick", "small")
+    def say(s, msg, cls=None): set_status(s.status, msg, cls)
+
+    def choose(s, title, exts, cb):
+        d = Gtk.FileChooserNative.new(title, s.win, Gtk.FileChooserAction.OPEN, _("Abrir"), _("Cancelar"))
+        f = Gtk.FileFilter(); f.set_name(_("Arquivos compatíveis"))
+        for e in exts: f.add_pattern("*" + e); f.add_pattern("*" + e.upper())
+        d.add_filter(f); d.connect("response", lambda d, r: cb(d.get_file().get_path()) if r == Gtk.ResponseType.ACCEPT else None)
+        s._d = d; d.show()
+
+    def choose_pdf(s): s.choose(_("Escolher PDF"), EXT["pdf"], s.ask_open)
+
+    def ask_open(s, path):
+        s.finish(); s.win.confirm_discard(lambda: s.open(path), [s])
+
+    # ── desfazer e refazer: cada passo guarda o estado inteiro e a página em que a mudança aconteceu ──
+    def reset(s): s.saved = s.state(); s.hist, s.pos, s.tag, s.dirty = [(s.saved, 0)], 0, None, False
+
+    def commit(s, tag=None, page=0):
+        """Registra a mudança; passos seguidos com a mesma tag (ex.: setas do teclado) viram um só."""
+        st = s.state(); s.dirty = st != s.saved
+        if st == s.hist[s.pos][0]: return
+        del s.hist[s.pos + 1:]
+        if tag and tag == s.tag: s.hist[s.pos] = (st, page)
+        else: s.hist.append((st, page)); del s.hist[:-200]
+        s.pos = len(s.hist) - 1; s.tag = tag; s.sync()
+
+    def step(s, d):
+        if s.busy or not s.hist: return
+        s.finish(); to = s.pos + d
+        if not 0 <= to < len(s.hist): return
+        page = s.hist[max(s.pos, to)][1]; s.pos, s.tag = to, None; s.restore(s.hist[to][0], page)
+        s.dirty = s.hist[to][0] != s.saved; s.sync()
+
+    def sync_history(s):
+        s.undo.set_sensitive(s.pos > 0); s.redo.set_sensitive(s.pos < len(s.hist) - 1)
+
+    def shortcut(s, _c, val, _code, mods):
+        if not mods & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.META_MASK): return False
+        k = Gdk.keyval_to_lower(val)
+        if k not in (Gdk.KEY_z, Gdk.KEY_y): return False
+        s.step(1 if k == Gdk.KEY_y or mods & Gdk.ModifierType.SHIFT_MASK else -1); return True
+
+    def write(s, path, suffix, make, then, whole=True):
+        """Roda make(destino) em segundo plano. Sem pasta gravável, pede uma e chama then de novo."""
+        od = s.win.outdir or os.path.dirname(path)
+        if not s.win.outdir and (od.startswith("/run/") or not os.access(od, os.W_OK)): return s.win.choose_out(None, then)
+        dest = uniq(od, f"{stem(path)}-{suffix}.pdf"); s.busy = True; s.say(_("Processando…")); s.go.set_sensitive(False)
+        if whole: s.saved = s.state(); s.dirty = False
+        def work():
+            try: make(dest); msg, cls = _f("Criado {name}", name=os.path.basename(dest)), "ok"
+            except Exception as e: msg, cls = _f("Erro: {msg}", msg=e), "err"
+            GLib.idle_add(done, msg, cls)
+        def done(msg, cls):
+            s.busy = False; s.go.set_sensitive(True); s.say(msg, cls)
+            if cls == "err" and whole: s.saved = None; s.dirty = True
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+class Editor(View):
+    HANDLE = 12  # px
+    def __init__(s, win):
+        super().__init__(win, "Escrever no PDF", "Preencha formulários, escreva em qualquer lugar e adicione imagens.")
+        s.doc, s.n, s.zoom, s.img, s.token = None, 0, 1.0, None, 0
+        s.sel = s.editing = s.tv = s.drag = None
+
+        s.bar = Gtk.Box(spacing=6); small = s.SMALL
         s.prev = btn("‹", lambda: s.go_page(s.n - 1), small, _("Página anterior")); s.where = Gtk.Label(width_chars=7)
         s.next = btn("›", lambda: s.go_page(s.n + 1), small, _("Próxima página"))
         s.size = Gtk.SpinButton.new_with_range(4, 144, 1); s.size.set_value(12); s.size.set_valign(Gtk.Align.CENTER)
         s.size.set_tooltip_text(_("Tamanho da letra")); s.size.connect("value-changed", s.restyle)
         s.col = Gtk.DropDown.new_from_strings([_(c) for c in COLORS]); s.col.set_valign(Gtk.Align.CENTER)
         s.col.set_tooltip_text(_("Cor da letra")); s.col.connect("notify::selected", s.restyle)
+        s.signb = btn(_("Assinatura"), s.pick_signature, small, _("Usar ou criar uma assinatura"))
         s.delb = btn(_("Apagar"), s.delete, small, _("Apagar o texto ou a imagem selecionada"))
-        for w in (s.prev, s.where, s.next, btn("−", lambda: s.set_zoom(s.zoom / 1.25), small, _("Diminuir zoom")),
-                  btn("+", lambda: s.set_zoom(s.zoom * 1.25), small, _("Aumentar zoom")), Gtk.Box(hexpand=True),
-                  btn(_("Adicionar imagem"), s.choose_image, small), s.size, s.col, s.delb): s.bar.append(w)
+        s.tools = [s.undo, s.redo, btn("−", lambda: s.set_zoom(s.zoom / 1.25), small, _("Diminuir zoom")),
+                   btn("+", lambda: s.set_zoom(s.zoom * 1.25), small, _("Aumentar zoom"))]
+        for w in s.tools: s.top.append(w)
+        for w in (s.prev, s.where, s.next, Gtk.Box(hexpand=True),
+                  s.signb, btn(_("Imagem"), s.choose_image, small, _("Adicionar imagem")), s.size, s.col, s.delb): s.bar.append(w)
         s.append(s.bar)
 
         s.area = Gtk.DrawingArea(focusable=True); s.area.set_draw_func(s.draw)
@@ -558,9 +813,6 @@ class Editor(Gtk.Box):
         s.append(s.sw)
 
         foot = Gtk.Box(spacing=12)
-        s.outb = btn(_("Salvar ao lado do original"), lambda: win.choose_out(None))
-        s.status = Gtk.Label(hexpand=True, xalign=0, ellipsize=Pango.EllipsizeMode.END)
-        s.go = btn(_("Salvar PDF"), s.save, ("go",))
         s.only_open = [btn(_("Abrir outro"), s.choose_pdf), s.outb, s.go]
         for w in (*s.only_open[:2], s.status, s.go): foot.append(w)
         s.append(foot)
@@ -574,41 +826,36 @@ class Editor(Gtk.Box):
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), s.css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
         s.sync()
 
-    def say(s, msg, cls=None): set_status(s.status, msg, cls)
     @property
     def page(s): return s.doc.pages[s.n]
+    def state(s): return [[dict(i) for i in p["items"]] for p in s.doc.pages], dict(s.doc.values)
+    def restore(s, st, page):
+        for p, items in zip(s.doc.pages, st[0]): p["items"] = [dict(i) for i in items]
+        s.doc.values = dict(st[1]); s.sel = None; s.area.queue_draw()
+        if page != s.n: s.go_page(page)
+    def commit(s, tag=None): super().commit(tag, s.n)
 
     def sync(s):
         on = s.doc is not None
-        for w in (s.bar, s.sw): w.set_visible(on)
+        for w in (s.bar, s.sw, *s.tools): w.set_visible(on)
         for w in (s.zone, s.blank): w.set_visible(not on)
         for w in s.only_open: w.set_visible(on)
         if not on: return
+        s.sync_history()
         s.desc.set_label(_("Clique na página para escrever. Arraste para mover."))
         s.where.set_label(f"{s.n + 1} / {len(s.doc.pages)}")
         s.prev.set_sensitive(s.n > 0); s.next.set_sensitive(s.n < len(s.doc.pages) - 1)
         s.delb.set_sensitive(s.sel is not None or (s.editing is not None and "kind" in s.editing and s.editing["kind"] == "text"))
 
     # ── abrir, páginas e zoom ──
-    def choose(s, title, exts, cb):
-        d = Gtk.FileChooserNative.new(title, s.win, Gtk.FileChooserAction.OPEN, _("Abrir"), _("Cancelar"))
-        f = Gtk.FileFilter(); f.set_name(_("Arquivos compatíveis"))
-        for e in exts: f.add_pattern("*" + e); f.add_pattern("*" + e.upper())
-        d.add_filter(f); d.connect("response", lambda d, r: cb(d.get_file().get_path()) if r == Gtk.ResponseType.ACCEPT else None)
-        s._d = d; d.show()
-
-    def choose_pdf(s): s.choose(_("Escolher PDF"), EXT["pdf"], s.ask_open)
     def choose_image(s): s.choose(_("Adicionar imagem"), EXT["img"], s.add_image)
-
-    def ask_open(s, path):
-        s.finish(); s.win.confirm_discard(lambda: s.open(path))
 
     def open(s, path):
         try:
             if not shutil.which("pdftoppm"): raise RuntimeError(_("Poppler não encontrado. Instale o pacote poppler-utils."))
             doc = Doc(path)
         except Exception as e: return s.say(_f("Erro: {msg}", msg=e), "err")
-        s.finish(); s.doc, s.sel, s.dirty = doc, None, False; s.say("")
+        s.finish(); s.doc, s.sel = doc, None; s.reset(); s.say("")
         room = s.sw.get_width() or s.get_width(); s.zoom = min(2.0, max(0.3, ((room if room > 200 else 730) - 24) / doc.pages[0]["w"]))
         s.go_page(0)
 
@@ -686,6 +933,7 @@ class Editor(Gtk.Box):
     def release(s, _g, dx, dy):
         d, s.drag = s.drag, None
         if d and not d["moved"]: s.click(d["x"], d["y"], d["it"], d["had"])
+        elif d and d["it"]: s.commit()
 
     def click(s, x, y, it=None, had=None):
         if it:
@@ -704,7 +952,7 @@ class Editor(Gtk.Box):
         if val == Gdk.KEY_Escape: s.select(None); return True
         d = {Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0), Gdk.KEY_Up: (0, -1), Gdk.KEY_Down: (0, 1)}.get(val)
         if not d: return False
-        s.sel["x"] += d[0]; s.sel["y"] += d[1]; s.dirty = True; s.area.queue_draw(); return True
+        s.sel["x"] += d[0]; s.sel["y"] += d[1]; s.commit(("setas", id(s.sel))); s.area.queue_draw(); return True
 
     def color(s): return list(COLORS.values())[s.col.get_selected()]
 
@@ -718,6 +966,7 @@ class Editor(Gtk.Box):
         if not it or it["kind"] != "text": return
         it["size"], it["color"] = s.size.get_value(), s.color(); s.dirty = True
         if s.tv: s.style_tv(it["size"], it["color"]); s.grow(); s.tv.grab_focus()
+        else: s.commit(("estilo", id(it)))
         s.area.queue_draw()
 
     def delete(s):
@@ -726,7 +975,7 @@ class Editor(Gtk.Box):
             if s.editing is it: s.tv.get_buffer().set_text("")
             s.finish(); s.sel = None
             if it in s.page["items"]: s.page["items"].remove(it)
-            s.dirty = s.doc.has_work(); s.area.queue_draw(); s.sync()
+            s.commit(); s.area.queue_draw(); s.sync()
 
     # ── digitação na própria página ──
     def style_tv(s, size, rgb):
@@ -787,12 +1036,12 @@ class Editor(Gtk.Box):
         else:
             if o["text"]: s.dirty = True
             s.page["items"][:] = [i for i in s.page["items"] if i is not o]
-        s.area.queue_draw(); s.sync()
+        s.commit(); s.area.queue_draw(); s.sync()
 
     def use_field(s, f):
         if f["kind"] == "/Tx": return s.edit(f)
         def put(v):
-            if v != s.doc.values[f["key"]]: s.doc.values[f["key"]] = v; s.dirty = True; s.area.queue_draw()
+            if v != s.doc.values[f["key"]]: s.doc.values[f["key"]] = v; s.commit(); s.area.queue_draw()
         if f["kind"] == "/Btn": return put("/Off" if s.doc.values[f["key"]] == f["on"] and not f["radio"] else f["on"])
         opts = [("", _("(vazio)"))] + f["opts"]; lb = Gtk.ListBox()
         for _v, t in opts: lb.append(Gtk.Label(label=t, xalign=0, margin_start=8, margin_end=8, margin_top=5, margin_bottom=5))
@@ -813,7 +1062,7 @@ class Editor(Gtk.Box):
         if x is None:  # no meio da parte visível da página
             adj = s.sw.get_vadjustment(); x = p["w"] / 2; y = min(p["h"] - h / 2, (adj.get_value() + adj.get_page_size() / 2) / s.zoom)
         it = {"kind": "image", "x": x - w / 2, "y": max(0, y - h / 2), "w": w, "h": h, "surf": sf}
-        p["items"].append(it); s.dirty = True; s.say(""); s.select(it); s.area.grab_focus()
+        p["items"].append(it); s.commit(); s.say(""); s.select(it); s.area.grab_focus()
 
     def drop(s, _t, val, x, y):
         for path in (f.get_path() for f in val.get_files()):
@@ -826,21 +1075,245 @@ class Editor(Gtk.Box):
     def save(s):
         s.finish()
         if not s.doc.has_work(): return s.say(_("Escreva algo ou adicione uma imagem antes de salvar."), "err")
-        od = s.win.outdir or os.path.dirname(s.doc.path)
-        if not s.win.outdir and (od.startswith("/run/") or not os.access(od, os.W_OK)): return s.win.choose_out(None, s.save)
         doc = s.doc; snap = copy.copy(doc); snap.values = dict(doc.values)
         snap.pages = [{**p, "items": [dict(i) for i in p["items"]]} for p in doc.pages]
-        dest = uniq(od, f"{stem(doc.path)}-{'preenchido' if LANG == 'pt' else 'filled'}.pdf")
-        s.busy = True; s.dirty = False; s.go.set_sensitive(False); s.say(_("Processando…"))
-        def work():
-            try: write_pdf(snap, dest); msg, cls = _f("Criado {name}", name=os.path.basename(dest)), "ok"
-            except Exception as e: msg, cls = _f("Erro: {msg}", msg=e), "err"
-            GLib.idle_add(done, msg, cls)
-        def done(msg, cls):
-            s.busy = False; s.go.set_sensitive(True); s.say(msg, cls)
-            if cls == "err": s.dirty = True
-            return False
-        threading.Thread(target=work, daemon=True).start()
+        s.write(doc.path, "preenchido" if LANG == "pt" else "filled", lambda dest: write_pdf(snap, dest), s.save)
+
+    # ── assinaturas ──
+    def pick_signature(s):
+        s.finish(); pop = Gtk.Popover(); box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8); saved = signatures()
+        def close(then=None): pop.popdown(); then and then()
+        def remove(path, row): os.remove(path); box.remove(row)
+        for path in saved:
+            try: sf = load_image(path)
+            except Exception: continue
+            row = Gtk.Box(spacing=4); pic = Gtk.DrawingArea(content_width=200, content_height=56)
+            pic.set_draw_func(lambda _a, cr, w, h, sf=sf: draw_fit(cr, sf, w, h))
+            use = Gtk.Button(css_classes=["sign"], tooltip_text=_("Usar esta assinatura")); use.set_child(pic)
+            use.connect("clicked", lambda _b, p=path: close(lambda: s.add_image(p)))
+            row.append(use); row.append(btn("✕", lambda p=path, r=row: remove(p, r), ("mini",), _("Remover esta assinatura"))); box.append(row)
+        if not saved: box.append(Gtk.Label(label=_("Nenhuma assinatura salva"), css_classes=["dim"]))
+        new = Gtk.Box(spacing=6, homogeneous=True)
+        new.append(btn(_("Desenhar assinatura"), lambda: close(lambda: SignPad(s).present()), s.SMALL))
+        new.append(btn(_("Importar imagem"), lambda: close(lambda: s.choose(_("Importar imagem"), EXT["img"], s.import_signature)), s.SMALL))
+        box.append(new); pop.set_child(box); pop.set_parent(s.signb)
+        pop.connect("closed", lambda p: GLib.idle_add(lambda: (p.unparent(), False)[1])); pop.popup(); s.pop = pop
+
+    def import_signature(s, path):
+        try: p = keep_signature(image_signature(path))
+        except Exception as e: return s.say(_f("Erro: {msg}", msg=e), "err")
+        s.add_image(p)
+
+def draw_fit(cr, sf, w, h):
+    k = min(w / sf.get_width(), h / sf.get_height(), 1); cr.translate((w - sf.get_width() * k) / 2, (h - sf.get_height() * k) / 2)
+    cr.scale(k, k); cr.set_source_surface(sf, 0, 0); cr.paint()
+
+class SignPad(Gtk.Window):
+    """Quadro para desenhar a assinatura."""
+    def __init__(s, editor):
+        super().__init__(transient_for=editor.win, modal=True, title=_("Desenhar assinatura"), resizable=False)
+        s.editor, s.strokes = editor, []; box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14); s.set_child(box)
+        for m in ("top", "bottom", "start", "end"): getattr(box, f"set_margin_{m}")(24)
+        box.append(Gtk.Label(label=_("Assine no quadro com o mouse, a caneta ou o dedo."), xalign=0, css_classes=["desc"]))
+        s.area = Gtk.DrawingArea(content_width=560, content_height=220, css_classes=["pad"]); s.area.set_draw_func(s.draw); box.append(s.area)
+        g = Gtk.GestureDrag(); g.connect("drag-begin", s.begin); g.connect("drag-update", s.move); s.area.add_controller(g)
+        foot = Gtk.Box(spacing=12); s.col = Gtk.DropDown.new_from_strings([_("Preto"), _("Azul")]); s.col.set_valign(Gtk.Align.CENTER)
+        s.col.connect("notify::selected", lambda *_a: s.area.queue_draw()); s.go = btn(_("Salvar assinatura"), s.save, ("go",)); s.go.set_sensitive(False)
+        for w in (s.col, btn(_("Limpar"), s.clear), Gtk.Box(hexpand=True), s.go): foot.append(w)
+        box.append(foot)
+    def rgb(s): return COLORS[("Preto", "Azul")[s.col.get_selected()]]
+    def begin(s, _g, x, y): s.start = (x, y); s.strokes.append([(x, y)]); s.go.set_sensitive(True); s.area.queue_draw()
+    def move(s, _g, dx, dy): s.strokes[-1].append((s.start[0] + dx, s.start[1] + dy)); s.area.queue_draw()
+    def clear(s): s.strokes = []; s.go.set_sensitive(False); s.area.queue_draw()
+    def draw(s, _a, cr, w, h):
+        cr.set_source_rgb(0.72, 0.72, 0.71); cr.set_line_width(1); cr.move_to(30, h * 0.75); cr.line_to(w - 30, h * 0.75); cr.stroke()
+        ink(cr, s.strokes, s.rgb())
+    def save(s):
+        try: p = keep_signature(strokes_png(s.strokes, s.rgb()))
+        except Exception as e: s.editor.say(_f("Erro: {msg}", msg=e), "err")
+        else: s.editor.add_image(p)
+        s.close()
+
+# ───────────── organizar páginas ─────────────
+class Leaf(GObject.Object):
+    """Uma página na grade. Nunca muda: girar cria outra, e assim desfazer é só voltar à lista anterior."""
+    def __init__(s, path, n, w, h, rot=0): super().__init__(); s.path, s.n, s.w, s.h, s.rot = path, n, w, h, rot
+    def turned(s, a): return Leaf(s.path, s.n, s.w, s.h, (s.rot + a) % 360)
+
+class Thumbs:
+    """Desenha miniaturas em segundo plano, só das páginas visíveis, e guarda as mais recentes."""
+    def __init__(s, ready):
+        s.ready, s.cache, s.want, s.cv = ready, OrderedDict(), [], threading.Condition()
+        for _i in range(2): threading.Thread(target=s.work, daemon=True).start()
+    def get(s, leaf, px):
+        k = (leaf.path, leaf.n)
+        if k in s.cache: s.cache.move_to_end(k); return s.cache[k]
+        with s.cv:
+            if all(j[0] != k for j in s.want): s.want.append((k, 72 * px / max(leaf.w, leaf.h))); del s.want[:-60]; s.cv.notify()
+    def work(s):
+        while True:
+            with s.cv:
+                while not s.want: s.cv.wait()
+                k, ppi = s.want.pop()  # a mais recente primeiro: é a que está na tela
+            try: r = render_page(*k, ppi)
+            except Exception: r = False  # fica em branco, sem tentar de novo
+            GLib.idle_add(s.done, k, r)
+    def done(s, k, r):
+        s.cache[k] = r
+        while len(s.cache) > 400: s.cache.popitem(last=False)
+        s.ready(); return False
+
+class Organizer(View):
+    BOX = 168  # px
+    def __init__(s, win):
+        super().__init__(win, "Organizar páginas", "Veja as páginas e mude a ordem, gire, apague ou junte outro PDF.")
+        s.path = None; s.dragging = False; s.cells = {}; s.thumbs = Thumbs(s.redraw)
+        s.store = Gio.ListStore(item_type=Leaf); s.model = Gtk.MultiSelection(model=s.store); s.model.connect("selection-changed", lambda *_a: s.sync())
+        s.bar = Gtk.Box(spacing=6); small = s.SMALL; s.count = Gtk.Label(xalign=0, hexpand=True, css_classes=["dim"], margin_start=8, ellipsize=Pango.EllipsizeMode.END)
+        s.back = btn("←", lambda: s.shift(-1), small, _("Mover para trás")); s.fwd = btn("→", lambda: s.shift(1), small, _("Mover para a frente"))
+        s.left = btn("⟲", lambda: s.turn(270), small, _("Girar para a esquerda")); s.right = btn("⟳", lambda: s.turn(90), small, _("Girar para a direita"))
+        s.delb = btn(_("Apagar"), s.delete, small, _("Apagar as páginas selecionadas"))
+        s.part = btn(_("Salvar seleção"), s.save_selection, small, _("Salvar só as páginas selecionadas em um PDF novo"))
+        for w in (s.undo, s.redo, s.back, s.fwd, s.left, s.right, s.count,
+                  btn(_("Inserir PDF"), lambda: s.choose(_("Inserir PDF"), EXT["pdf"], lambda p: s.insert([p])), small,
+                      _("Inserir as páginas de outro PDF depois da seleção")), s.part, s.delb): s.bar.append(w)
+        s.append(s.bar)
+        f = Gtk.SignalListItemFactory(); f.connect("setup", s.setup); f.connect("bind", s.bind); f.connect("unbind", lambda _f, li: s.cells.pop(li, None))
+        s.grid = Gtk.GridView(model=s.model, factory=f, min_columns=2, max_columns=12)
+        k = Gtk.EventControllerKey(); k.connect("key-pressed", s.key); s.grid.add_controller(k)
+        s.sw = Gtk.ScrolledWindow(vexpand=True, min_content_height=200, css_classes=["board"]); s.sw.set_child(s.grid); s.append(s.sw)
+        foot = Gtk.Box(spacing=12); s.only_open = [btn(_("Abrir outro"), s.choose_pdf), s.outb, s.go]
+        for w in (*s.only_open[:2], s.status, s.go): foot.append(w)
+        s.append(foot); s.blank = Gtk.Box(vexpand=True); s.append(s.blank)
+        dt = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY); dt.connect("drop", s.drop_files); s.add_controller(dt)
+        s.sync()
+
+    def finish(s): pass
+    def state(s): return tuple(s.store.get_item(i) for i in range(s.store.get_n_items()))
+    def picked(s): return [i for i in range(s.store.get_n_items()) if s.model.is_selected(i)]
+
+    def sync(s):
+        on = s.path is not None
+        for w in (s.bar, s.sw, *s.only_open): w.set_visible(on)
+        for w in (s.zone, s.blank): w.set_visible(not on)
+        if not on: return
+        s.sync_history(); sel, n = s.picked(), s.store.get_n_items()
+        s.desc.set_label(_("Arraste para mudar a ordem. Use Ctrl ou Shift para selecionar várias."))
+        s.count.set_label(_f("{k} de {n}", k=len(sel), n=n) if sel else _f("{n} páginas", n=n))
+        for w in (s.left, s.right, s.part): w.set_sensitive(bool(sel))
+        s.delb.set_sensitive(0 < len(sel) < n); s.back.set_sensitive(bool(sel) and sel != list(range(len(sel))))
+        s.fwd.set_sensitive(bool(sel) and sel != list(range(n - len(sel), n)))
+
+    # ── grade ──
+    def setup(s, _f, li):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, css_classes=["cell"]); a = Gtk.DrawingArea(content_width=s.BOX, content_height=s.BOX)
+        a.set_draw_func(lambda _a, cr, w, h: s.draw(cr, w, h, li.get_item())); box.append(a); box.append(Gtk.Label()); li.set_child(box)
+        src = Gtk.DragSource(actions=Gdk.DragAction.MOVE); src.connect("prepare", s.drag_prepare, li)
+        src.connect("drag-end", lambda *_a: setattr(s, "dragging", False)); box.add_controller(src)
+        dt = Gtk.DropTarget.new(GObject.TYPE_STRING, Gdk.DragAction.MOVE); mark = lambda c=None: [
+            (box.add_css_class if c == k else box.remove_css_class)(k) for k in ("before", "after")]
+        def motion(_t, x, _y):
+            if not s.dragging: return Gdk.DragAction(0)
+            mark("before" if x < box.get_width() / 2 else "after"); return Gdk.DragAction.MOVE
+        def drop(_t, _v, x, _y):
+            mark()
+            if not s.dragging: return False
+            s.move_to(li.get_position() + (x >= box.get_width() / 2)); return True
+        dt.connect("enter", motion); dt.connect("motion", motion); dt.connect("leave", lambda _t: mark()); dt.connect("drop", drop); box.add_controller(dt)
+
+    def bind(s, _f, li): s.cells[li] = li.get_child(); s.relabel(li); li.get_child().get_first_child().queue_draw()
+    def relabel(s, li): li.get_child().get_last_child().set_label(str(li.get_position() + 1))
+    def redraw(s):
+        for c in s.cells.values(): c.get_first_child().queue_draw()
+
+    def draw(s, cr, w, h, leaf):
+        if not leaf: return
+        side = leaf.rot % 180 == 90; pw, ph = (leaf.h, leaf.w) if side else (leaf.w, leaf.h); k = min((w - 4) / pw, (h - 4) / ph)
+        cr.translate(w / 2, h / 2); cr.set_source_rgb(1, 1, 1); cr.rectangle(-pw * k / 2, -ph * k / 2, pw * k, ph * k); cr.fill()
+        sf = s.thumbs.get(leaf, s.BOX * s.get_scale_factor()); cr.save()
+        if sf:
+            cr.rotate(math.radians(leaf.rot)); cr.scale(leaf.w * k / sf.get_width(), leaf.h * k / sf.get_height())
+            cr.set_source_surface(sf, -sf.get_width() / 2, -sf.get_height() / 2); cr.paint()
+        cr.restore(); cr.set_source_rgb(0.55, 0.55, 0.53); cr.set_line_width(1); cr.rectangle(-pw * k / 2, -ph * k / 2, pw * k, ph * k); cr.stroke()
+
+    def drag_prepare(s, src, _x, _y, li):
+        if s.busy: return None
+        if not s.model.is_selected(li.get_position()): s.model.select_item(li.get_position(), True)
+        s.dragging = True; src.set_icon(Gtk.WidgetPaintable.new(li.get_child().get_first_child()), 20, 20)
+        return Gdk.ContentProvider.new_for_value("pdf-atelier")
+
+    def key(s, _c, val, _code, mods):
+        if val in (Gdk.KEY_Delete, Gdk.KEY_BackSpace): s.delete(); return True
+        if mods & Gdk.ModifierType.ALT_MASK and val in (Gdk.KEY_Left, Gdk.KEY_Right): s.shift(-1 if val == Gdk.KEY_Left else 1); return True
+        return False
+
+    # ── mudanças ──
+    def show(s, new, sel=()):
+        """Troca só o trecho que mudou, para a grade não perder a posição da rolagem."""
+        old = s.state(); a = 0; new = tuple(new)
+        while a < min(len(old), len(new)) and old[a] is new[a]: a += 1
+        b = 0
+        while b < min(len(old), len(new)) - a and old[-1 - b] is new[-1 - b]: b += 1
+        s.store.splice(a, len(old) - a - b, new[a:len(new) - b]); every, on = Gtk.Bitset.new_range(0, len(new)), Gtk.Bitset.new_empty()
+        for i in sel: on.add(i)
+        s.model.set_selection(on, every)
+        for li in s.cells: s.relabel(li)
+        s.sync()
+    def restore(s, st, _page): s.show(st)
+    def apply(s, new, sel=()):
+        if not s.busy: s.say(""); s.show(new, sel); s.commit()
+
+    def leaves(s, path):
+        if not shutil.which("pdftoppm"): raise RuntimeError(_("Poppler não encontrado. Instale o pacote poppler-utils."))
+        return [Leaf(path, i, *geometry(p)[:2]) for i, p in enumerate(open_pdf(path).pages)]
+
+    def open(s, path):
+        try: new = s.leaves(path)
+        except Exception as e: return s.say(_f("Erro: {msg}", msg=e), "err")
+        s.thumbs.cache.clear(); s.path = path; s.show(new); s.reset(); s.say(""); s.sync(); s.sw.get_vadjustment().set_value(0)
+
+    def insert(s, paths):
+        try: new = [l for p in paths for l in s.leaves(p)]
+        except Exception as e: return s.say(_f("Erro: {msg}", msg=e), "err")
+        old = s.state(); at = max(s.picked(), default=len(old) - 1) + 1
+        s.apply(old[:at] + tuple(new) + old[at:], range(at, at + len(new)))
+
+    def move_to(s, at):
+        old, sel = s.state(), set(s.picked()); block = [old[i] for i in sorted(sel)]
+        head = [l for i, l in enumerate(old) if i < at and i not in sel]; tail = [l for i, l in enumerate(old) if i >= at and i not in sel]
+        s.apply(head + block + tail, range(len(head), len(head) + len(block)))
+
+    def shift(s, d):
+        sel = s.picked()
+        if sel: s.move_to(max(0, sel[0] - 1) if d < 0 else min(s.store.get_n_items(), sel[-1] + 2))
+
+    def turn(s, a):
+        sel = s.picked()
+        if sel: s.apply([l.turned(a) if i in sel else l for i, l in enumerate(s.state())], sel)
+
+    def delete(s):
+        sel, old = set(s.picked()), s.state()
+        if 0 < len(sel) < len(old): s.apply([l for i, l in enumerate(old) if i not in sel])
+
+    def drop_files(s, _t, val, _x, _y):
+        ps = [p for p in (f.get_path() for f in val.get_files()) if p and p.lower().endswith(EXT["pdf"])]
+        if not ps: return False
+        if s.path: s.insert(ps)
+        else:
+            s.open(ps[0])
+            if s.path and ps[1:]: s.insert(ps[1:])
+        return True
+
+    # ── salvar ──
+    def save(s):
+        if s.busy: return
+        if s.state() == s.hist[0][0] and len(s.hist) <= 200: return s.say(_("Mude algo antes de salvar."), "err")
+        s.output(s.state(), "organizado" if LANG == "pt" else "organized", s.save, True)
+    def save_selection(s):
+        st = s.state(); sel = [st[i] for i in s.picked()]
+        if sel and not s.busy: s.output(sel, "selecao" if LANG == "pt" else "selection", s.save_selection, False)
+    def output(s, ls, suffix, then, whole):
+        pages = [(l.path, l.n, l.rot) for l in ls]; s.write(s.path, suffix, lambda dest: arrange(pages, dest), then, whole)
 
 # ───────────── interface ─────────────
 class Win(Gtk.ApplicationWindow):
@@ -859,13 +1332,16 @@ class Win(Gtk.ApplicationWindow):
         for i, t in enumerate(TOOLS):
             b = Gtk.Button(css_classes=["tool"]); b.set_child(Gtk.Label(label=_(t[0]), xalign=0))
             b.connect("clicked", lambda _b, i=i: s.select(i)); rail.append(b); s.btns.append(b)
-        b = Gtk.Button(css_classes=["tool"]); b.set_child(Gtk.Label(label=_("Escrever no PDF"), xalign=0))
-        b.connect("clicked", lambda _b: s.select(WRITE)); rail.append(b); s.btns.append(b)
-        root.append(rail); s.stack = Gtk.Stack(hexpand=True); root.append(s.stack)
+        for i, name in ((WRITE, "Escrever no PDF"), (ORGANIZE, "Organizar páginas")):
+            b = Gtk.Button(css_classes=["tool"]); b.set_child(Gtk.Label(label=_(name), xalign=0))
+            b.connect("clicked", lambda _b, i=i: s.select(i)); rail.append(b); s.btns.append(b)
+        rs = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); rs.set_child(rail)  # telas baixas
+        root.append(rs); s.stack = Gtk.Stack(hexpand=True); root.append(s.stack)
 
         s.main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, hexpand=True)
         for m in ("top", "bottom", "start", "end"): getattr(s.main, f"set_margin_{m}")(36)
-        s.stack.add_child(s.main); s.editor = Editor(s); s.stack.add_child(s.editor)
+        s.stack.add_child(s.main); s.editor, s.organizer = Editor(s), Organizer(s); s.views = (s.editor, s.organizer)
+        for v in s.views: s.stack.add_child(v)
         s.title = Gtk.Label(xalign=0, halign=Gtk.Align.START, css_classes=["title"])
         s.desc = Gtk.Label(xalign=0, css_classes=["desc"])
         s.main.append(s.title); s.main.append(s.desc)
@@ -894,27 +1370,29 @@ class Win(Gtk.ApplicationWindow):
         dt.connect("drop", s.drop); s.main.add_controller(dt)
         s.connect("close-request", s.closing); s.select(0)
 
-    def confirm_discard(s, then):
-        """Executa then, perguntando antes se houver algo escrito e não salvo."""
-        if not s.editor.dirty: return then()
-        d = Gtk.MessageDialog(transient_for=s, modal=True, text=_("Descartar o que você escreveu?"),
+    def confirm_discard(s, then, views):
+        """Executa then, perguntando antes se houver algo não salvo nas telas dadas."""
+        if not any(v.dirty for v in views): return then()
+        d = Gtk.MessageDialog(transient_for=s, modal=True, text=_("Descartar as alterações?"),
                               secondary_text=_("As alterações neste PDF ainda não foram salvas."))
         d.add_button(_("Cancelar"), Gtk.ResponseType.CANCEL); d.add_button(_("Descartar"), Gtk.ResponseType.ACCEPT)
         def resp(d, r):
             d.destroy()
-            if r == Gtk.ResponseType.ACCEPT: s.editor.dirty = False; then()
+            if r != Gtk.ResponseType.ACCEPT: return
+            for v in views: v.dirty = False
+            then()
         d.connect("response", resp); d.present()
 
     def closing(s, _w):
         s.editor.finish()
-        if not s.editor.dirty: return False
-        s.confirm_discard(s.close); return True
+        if not any(v.dirty for v in s.views): return False
+        s.confirm_discard(s.close, s.views); return True
 
     def select(s, i):
         for k, b in enumerate(s.btns):
             (b.add_css_class if k == i else b.remove_css_class)("on")
-        s.stack.set_visible_child(s.editor if i == WRITE else s.main)
-        if i == WRITE: return
+        s.stack.set_visible_child({WRITE: s.editor, ORGANIZE: s.organizer}.get(i, s.main))
+        if i >= WRITE: return
         s.idx = i; T = TOOLS[i]
         s.title.set_label(_(T[0])); s.desc.set_label(_(T[1]))
         s.files = []; s.refresh(); s.say("")
@@ -932,7 +1410,7 @@ class Win(Gtk.ApplicationWindow):
                     w = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, extra[0], extra[1], 5)
                     w.set_value(extra[2]); w.set_draw_value(True); w.set_value_pos(Gtk.PositionType.RIGHT)
                 else:
-                    w = Gtk.Entry(placeholder_text=extra, visibility=(kind != "password"))
+                    w = Gtk.Entry(placeholder_text=_(extra), visibility=(kind != "password"))
             s.opts.append(w); s.fields[key] = (kind, extra, w)
             if len(fld) > 4: deps.append((w, fld[4]))
         def sync(*_a):
@@ -970,7 +1448,7 @@ class Win(Gtk.ApplicationWindow):
         def resp(d, r):
             if r == Gtk.ResponseType.ACCEPT:
                 s.outdir = d.get_file().get_path()
-                for b in (s.outb, s.editor.outb): b.set_label(_f("Pasta: {name}", name=os.path.basename(s.outdir)))
+                for b in (s.outb, *(v.outb for v in s.views)): b.set_label(_f("Pasta: {name}", name=os.path.basename(s.outdir)))
                 if then: then()
         d.connect("response", resp); s._d2 = d; d.show()
 
@@ -992,7 +1470,7 @@ class Win(Gtk.ApplicationWindow):
 
     def run(s, _b):
         if not s.files: return s.say(_("Adicione ao menos um arquivo."), "err")
-        T = TOOLS[s.idx]; opt = {}
+        T = TOOLS[s.idx]; opt = {"say": lambda msg: GLib.idle_add(s.say, msg)}
         for k, (kind, extra, w) in s.fields.items():
             if kind == "choice": opt[k] = extra[w.get_selected()]
             elif kind == "scale": opt[k] = w.get_value()

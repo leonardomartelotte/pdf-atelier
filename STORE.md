@@ -24,7 +24,7 @@ git remote add origin https://github.com/leonardomartelotte/pdf-atelier.git && g
 ## 4. Compile e envie
 
 Cada push na `main` roda `.github/workflows/snap.yml`: compila para amd64 e arm64, instala o snap, testa as
-10 ferramentas e o editor (Escrever no PDF) com o isolamento ativo e envia ao canal **edge**. O envio usa o segredo `STORE_LOGIN` do
+ferramentas, o editor (Escrever no PDF) e o Organizar páginas com o isolamento ativo e envia ao canal **edge**. O envio usa o segredo `STORE_LOGIN` do
 repositório, gerado com `snapcraft export-login` (a credencial expira; gere outra se o envio falhar por login).
 
 O nome novo passa por revisão manual da loja (até 30 dias). Até lá o snap fica privado.
@@ -35,7 +35,7 @@ Alternativa, em um Ubuntu:
 sudo snap install lxd && sudo lxd init --auto && sudo snap install snapcraft --classic
 ```
 ```bash
-snapcraft pack && snapcraft login && snapcraft upload --release=edge pdf-atelier_1.1.0_amd64.snap
+snapcraft pack && snapcraft login && snapcraft upload --release=edge pdf-atelier_1.2.0_amd64.snap
 ```
 
 ## 5. Teste em um Ubuntu de verdade (obrigatório antes do stable)
@@ -50,7 +50,9 @@ sudo snap install pdf-atelier --edge
 - [ ] "Escolher arquivos" e arrastar e soltar funcionam com arquivos da pasta pessoal
 - [ ] Comprimir (Equilibrada e Personalizada) reduz o arquivo
 - [ ] PDF em imagens e Imagens em PDF
-- [ ] Escrever no PDF: preencher um campo, escrever na página, adicionar uma imagem e salvar
+- [ ] Escrever no PDF: preencher um campo, escrever na página, adicionar uma imagem, desenhar uma assinatura, desfazer e salvar
+- [ ] Organizar páginas: arrastar, girar, apagar, inserir outro PDF e salvar
+- [ ] Reconhecer texto em um PDF escaneado; Numerar páginas; Marca d'água
 - [ ] Proteger e depois Desbloquear
 - [ ] Escolher uma pasta de destino e salvar nela
 - [ ] Em inglês: `PDF_ATELIER_LANG=en snap run pdf-atelier`

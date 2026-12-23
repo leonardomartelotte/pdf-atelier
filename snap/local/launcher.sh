@@ -9,4 +9,5 @@ if [ -n "$GSV" ]; then
   export GS_LIB="$GSV/Resource/Init:$GSV/lib:$GSV/Resource"
   export GS_FONTPATH="$SNAP/usr/share/fonts/type1/urw-base35:$SNAP/usr/share/ghostscript/fonts"
 fi
+export TESSDATA_PREFIX="$SNAP/usr/share/tesseract-ocr/5/tessdata"
 exec /usr/bin/python3 "$SNAP/usr/lib/pdf-atelier/pdf_atelier.py" "$@"

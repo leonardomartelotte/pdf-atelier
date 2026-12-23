@@ -6,18 +6,24 @@ Título, resumo e descrição vêm automaticamente do `snap/snapcraft.yaml` no p
 | Campo | Valor |
 |---|---|
 | Title | PDF Atelier |
-| Summary | Fill in, merge, split, compress, protect and convert PDF files |
+| Summary | Organize, fill in, sign, merge, compress and convert PDF files |
 | Category 1 | Productivity |
 | Category 2 | Utilities |
 | License | MIT |
 | Icon | `store/icon-512.png` (ou `snap/gui/pdf-atelier.svg`) |
-| Screenshots, nesta ordem | `en-write.png`, `en-compress.png`, `en-merge.png`, `en-split.png` |
+| Screenshots, nesta ordem | `en-organize.png`, `en-write.png`, `en-ocr.png`, `en-watermark.png`, `en-compress.png` (a loja aceita até 5) |
 | Website / Source code | https://github.com/leonardomartelotte/pdf-atelier |
 | Contact / Issues | https://github.com/leonardomartelotte/pdf-atelier/issues |
 
 **Description:** a mesma de `snap/snapcraft.yaml`.
 
-**Resumo em português** (site, redes): Preencha, agrupe, divida, comprima, proteja e converta arquivos PDF
+**Resumo em português** (site, redes): Organize, preencha, assine, agrupe, comprima e converta arquivos PDF
+
+## Notas da versão 1.2.0
+
+EN: Organize pages with thumbnails (drag to reorder, rotate, delete, insert another PDF). Reusable signatures and undo/redo in Write on PDF. New tools: Recognize text (OCR), Page numbers and Watermark.
+
+PT: Organize as páginas com miniaturas (arraste para mudar a ordem, gire, apague, insira outro PDF). Assinaturas reutilizáveis e desfazer/refazer em Escrever no PDF. Ferramentas novas: Reconhecer texto (OCR), Numerar páginas e Marca d'água.
 
 ## Notas da versão 1.1.0
 
@@ -33,9 +39,9 @@ PT: Primeira versão. Dez ferramentas de PDF offline: agrupar, dividir, comprimi
 
 ## Privacidade
 
-EN: PDF Atelier works entirely on your computer. It does not collect, store or transmit any personal data, and it does not request network access.
+EN: PDF Atelier works entirely on your computer. It does not collect, store or transmit any personal data, and it does not request network access. Signatures you save stay on your computer, in the app's own folder, and you can remove them at any time.
 
-PT: O PDF Atelier funciona inteiramente no seu computador. Não coleta, armazena nem transmite dados pessoais e não solicita acesso à rede.
+PT: O PDF Atelier funciona inteiramente no seu computador. Não coleta, armazena nem transmite dados pessoais e não solicita acesso à rede. As assinaturas salvas ficam no seu computador, na pasta do próprio app, e podem ser removidas a qualquer momento.
 
 ## Anúncio curto
 
