@@ -64,6 +64,7 @@ def pages_pdf(path, names, size=(400, 600)):
 def layers():
     """Numeração, marca d'água e OCR em páginas giradas e recortadas: texto certo, no lugar certo, sem mexer no original."""
     P = os.path.join; o = {"say": lambda _m: None, "paginas": ""}
+    searchable, numbered, watermarked = ("pesquisavel", "numerado", "marcado") if m.LANG == "pt" else ("searchable", "numbered", "watermarked")
     # página escaneada, guardada deitada e exibida em pé pela rotação
     im = Image.new("RGB", (1240, 1754), "white"); d = ImageDraw.Draw(im)
     for y, s in ((200, "Relatório anual"), (1500, "Assinatura do responsável")):
@@ -71,7 +72,7 @@ def layers():
     for rot in (0, 90, 180, 270):
         scan = P(W, f"scan{rot}.pdf"); im.rotate(rot, expand=True).save(scan, resolution=150)
         r = PdfReader(scan); w = PdfWriter(); w.add_page(r.pages[0]); w.pages[0].rotate(rot); w.write(scan)
-        m.ocr([scan], {**o, "idioma": "Português e inglês"}, W); out = P(W, f"scan{rot}-searchable.pdf")
+        m.ocr([scan], {**o, "idioma": "Português e inglês"}, W); out = P(W, f"scan{rot}-{searchable}.pdf")
         assert "Relatório anual" in text(out) and "responsável" in text(out), text(out)
         top = text(out, "-x", "0", "-y", "0", "-W", "600", "-H", "300", "-layout")
         assert "Relatório" in top and "responsável" not in top, ("posição", rot, top)
@@ -82,12 +83,12 @@ def layers():
     for i, p in enumerate(r.pages): w.add_page(p); w.pages[i].rotate(90 * (i % 4))
     w.write(src)
     m.number([src], {**o, "posicao": "No alto, à direita", "formato": "1 / 10", "inicio": "3", "paginas": "2-4"}, W)
-    out = P(W, "n-numbered.pdf")
+    out = P(W, f"n-{numbered}.pdf")
     got = [text(out, "-f", str(k), "-l", str(k), "-x", "%d" % (pw * .7), "-y", "0", "-W", "300", "-H", "60").strip().split("\n")[0].replace(" ", "")
            for k, pw in zip(range(1, 6), (400, 600, 400, 600, 400))]
     assert got == ["", "3/5", "4/5", "5/5", ""], got
     m.watermark([src], {**o, "texto": "RASCUNHO", "direcao": "Horizontal", "cor": "Vermelho", "opacidade": 20}, W)
-    out = P(W, "n-watermarked.pdf"); assert text(out).count("RASCUNHO") == 5, text(out)
+    out = P(W, f"n-{watermarked}.pdf"); assert text(out).count("RASCUNHO") == 5, text(out)
     px = Image.open(io.BytesIO(m.render_png(out, 0, 72))).convert("RGB").crop((60, 270, 340, 330)); lo = min(px.getdata(), key=lambda c: c[1])
     assert 190 < lo[1] < 225 and lo[0] > 240, ("opacidade", lo)
     for bad in ({"inicio": "x", "posicao": "Embaixo, no centro", "formato": "1"},):

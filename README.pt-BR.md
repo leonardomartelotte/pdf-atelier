@@ -254,10 +254,10 @@ Com as dependências instaladas, execute o app, escolhendo o idioma se quiser (`
 PDF_ATELIER_LANG=pt python3 pdf_atelier.py
 ```
 
-Rode os testes, que abrem a janela e exercitam todas as ferramentas (eles esperam a interface em inglês):
+Rode os testes, que abrem a janela e exercitam todas as ferramentas:
 
 ```bash
-mkdir -p /tmp/atelier && PDF_ATELIER_LANG=en python3 tests/smoke.py pdf_atelier.py /tmp/atelier
+mkdir -p /tmp/atelier && python3 tests/smoke.py pdf_atelier.py /tmp/atelier
 ```
 
 Compile o snap:
