@@ -908,7 +908,7 @@ class Editor(View):
 
         s.area = Gtk.DrawingArea(focusable=True); s.area.set_draw_func(s.draw)
         s.fixed = Gtk.Fixed(halign=Gtk.Align.CENTER, valign=Gtk.Align.START); s.fixed.put(s.area, 0, 0)
-        s.sw = Gtk.ScrolledWindow(vexpand=True, min_content_height=200, css_classes=["board"]); s.sw.set_child(s.fixed)
+        s.sw = Gtk.ScrolledWindow(vexpand=True, min_content_height=150, css_classes=["board"]); s.sw.set_child(s.fixed)
         s.append(s.sw); s.append(s.fname)
 
         foot = Gtk.Box(spacing=12)
@@ -1281,7 +1281,7 @@ class Organizer(View):
         f = Gtk.SignalListItemFactory(); f.connect("setup", s.setup); f.connect("bind", s.bind); f.connect("unbind", lambda _f, li: s.cells.pop(li, None))
         s.grid = Gtk.GridView(model=s.model, factory=f, min_columns=2, max_columns=12)
         k = Gtk.EventControllerKey(); k.connect("key-pressed", s.key); s.grid.add_controller(k)
-        s.sw = Gtk.ScrolledWindow(vexpand=True, min_content_height=200, css_classes=["board"]); s.sw.set_child(s.grid); s.append(s.sw); s.append(s.fname)
+        s.sw = Gtk.ScrolledWindow(vexpand=True, min_content_height=150, css_classes=["board"]); s.sw.set_child(s.grid); s.append(s.sw); s.append(s.fname)
         foot = Gtk.Box(spacing=12); s.only_open = [btn(_("Abrir outro"), s.choose_pdf), s.outb, s.go]
         for w in (*s.only_open[:2], s.status, s.go): foot.append(w)
         s.append(foot); s.blank = Gtk.Box(vexpand=True); s.append(s.blank)
@@ -1457,7 +1457,7 @@ class Win(Gtk.ApplicationWindow):
 
         s.lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         s.lb.set_placeholder(Gtk.Label(label=_("Nenhum arquivo ainda"), css_classes=["dim"], margin_top=24, margin_bottom=24))
-        sw = Gtk.ScrolledWindow(vexpand=True, min_content_height=80, css_classes=["files"]); sw.set_child(s.lb)
+        sw = Gtk.ScrolledWindow(vexpand=True, min_content_height=56, css_classes=["files"]); sw.set_child(s.lb)
         s.main.append(sw)
 
         s.opts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4); s.main.append(s.opts)
