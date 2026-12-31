@@ -247,6 +247,32 @@ def editor(w, ctx, rot):
     e.dirty = False
     return os.path.basename(out)
 
+def names(w, ctx):
+    """Nome escolhido antes de gravar: nas ferramentas, no editor e no organizador; nunca sobrescreve."""
+    def new_files(fn, view):
+        before = set(os.listdir(W)); fn(); until(ctx, view.go.get_sensitive); return set(os.listdir(W)) - before
+    def tool(name, files, typed, **fields):
+        w.select([t[0] for t in m.TOOLS].index(name)); w.add_paths(files); w.fname.entry.set_text(typed)
+        for k, v in fields.items(): w.fields[k][2].set_text(v)
+        return new_files(lambda: w.run(None), w)
+    one, two = os.path.join(W, "nomes-1.pdf"), os.path.join(W, "nomes-2.pdf"); pages_pdf(one, "AB"); pages_pdf(two, "CD")
+    assert tool("Agrupar", [one, two], "  Meu relatório.PDF ") == {"Meu relatório.pdf"}, w.status.get_label()
+    assert new_files(lambda: w.run(None), w) == {"Meu relatório-2.pdf"}
+    w.fname.entry.set_text("a/b"); assert new_files(lambda: w.run(None), w) == set() and w.status.has_css_class("err")
+    part = "parte" if m.LANG == "pt" else "part"
+    assert tool("Dividir", [one], "cap") == {f"cap-{part}1.pdf", f"cap-{part}2.pdf"}, w.status.get_label()
+    assert tool("PDF em imagens", [one], "fotos v1.2") == {"fotos v1.2"}
+    assert new_files(lambda: w.run(None), w) == {"fotos v1.2-2"}, "pasta repetida"
+    assert tool("Girar", [one], "") == {"nomes-1-rotated.pdf"}
+    w.select([t[0] for t in m.TOOLS].index("Girar")); w.add_paths([one]); w.fname.entry.set_text("ignorado"); w.add_paths([two])
+    assert not w.fname.entry.get_sensitive()  # vários arquivos: cada um usa o próprio nome
+    assert new_files(lambda: w.run(None), w) == {"nomes-1-rotated-2.pdf", "nomes-2-rotated.pdf"}
+    g = w.organizer; w.select(m.ORGANIZE); g.open(one); g.model.select_item(0, True); g.turn(90); g.fname.entry.set_text("ordem final")
+    assert new_files(g.save, g) == {"ordem final.pdf"}, g.status.get_label()
+    e = w.editor; w.select(m.WRITE); e.open(one); e.click(60, 300); e.tv.get_buffer().set_text("oi"); e.finish(); e.fname.entry.set_text("assinado")
+    assert new_files(e.save, e) == {"assinado.pdf"}, e.status.get_label()
+    g.dirty = e.dirty = False
+
 def check(app):
     w = m.Win(app); w.present(); ctx = GLib.MainContext.default()
     for i, tool in enumerate(m.TOOLS if "ferramentas" in PARTS else []):
@@ -269,7 +295,7 @@ def check(app):
                 ok, msg = False, repr(e)
             print("OK  " if ok else "FAIL", tool[0], "(personalizada)" if custom else "", "-", msg, flush=True)
             if not ok: failed.append(tool[0])
-    jobs = [("camadas", "Camadas", layers)] + [("editor", f"Escrever no PDF ({r}°)", lambda r=r: editor(w, ctx, r)) for r in (0, 90, 180, 270)]
+    jobs = [("ferramentas", "Nomes escolhidos", lambda: names(w, ctx)), ("camadas", "Camadas", layers)] + [("editor", f"Escrever no PDF ({r}°)", lambda r=r: editor(w, ctx, r)) for r in (0, 90, 180, 270)]
     jobs += [("editor", "Desfazer e assinaturas", lambda: history(w, ctx)), ("organizar", "Organizar páginas", lambda: organizer(w, ctx))]
     for part, name, fn in jobs:
         if part not in PARTS: continue

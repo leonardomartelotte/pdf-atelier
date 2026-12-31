@@ -230,7 +230,7 @@ Make a scanned PDF searchable, in English, Portuguese or both, without changing 
 
 ## Output files
 
-Results go next to the original unless you choose another folder with the **Save next to the original** button. The name says what was done, such as `Report-compressed.pdf` or `Report-numbered.pdf`. If that name is taken, a number is added, so nothing is overwritten.
+Results go next to the original unless you choose another folder with the **Save next to the original** button. The name says what was done, such as `Report-compressed.pdf` or `Report-numbered.pdf`. To pick another one, type it in the name field before running; with several files in a tool that handles them one by one, each keeps its own name. If that name is taken, a number is added, so nothing is overwritten.
 
 ## Privacy
 

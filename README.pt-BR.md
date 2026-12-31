@@ -230,7 +230,7 @@ Deixa um PDF escaneado pesquisável, em português, inglês ou ambos, sem mudar 
 
 ## Arquivos gerados
 
-Os resultados ficam ao lado do original, a menos que você escolha outra pasta no botão **Salvar ao lado do original**. O nome indica o que foi feito, como `Relatorio-compressed.pdf` ou `Relatorio-numerado.pdf`. Se o nome já existir, o app acrescenta um número, e nada é sobrescrito.
+Os resultados ficam ao lado do original, a menos que você escolha outra pasta no botão **Salvar ao lado do original**. O nome indica o que foi feito, como `Relatorio-compressed.pdf` ou `Relatorio-numerado.pdf`. Para usar outro, digite no campo de nome antes de executar; com vários arquivos em uma ferramenta que trata um por vez, cada um mantém o próprio nome. Se o nome já existir, o app acrescenta um número, e nada é sobrescrito.
 
 ## Privacidade
 

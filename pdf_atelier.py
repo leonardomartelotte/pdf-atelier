@@ -2,7 +2,7 @@
 """PDF Atelier – ferramentas de PDF (GTK4). Interface em português e inglês."""
 import copy, io, math, os, re, shutil, subprocess, sys, threading
 from collections import OrderedDict
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 
 # ───────────── idioma (pt / en) ─────────────
 def _detect():
@@ -85,6 +85,7 @@ EN = {
  "Organizar páginas": "Organize pages",
  "Veja as páginas e mude a ordem, gire, apague ou junte outro PDF.": "See the pages and reorder, rotate, delete or add another PDF.",
  "Arraste para mudar a ordem. Use Ctrl ou Shift para selecionar várias.": "Drag to reorder. Use Ctrl or Shift to select several.",
+ "Mover para cima": "Move up", "Mover para baixo": "Move down", "Tirar da lista": "Remove from the list",
  "Mover para trás": "Move back", "Mover para a frente": "Move forward",
  "Girar para a esquerda": "Rotate left", "Girar para a direita": "Rotate right",
  "Inserir PDF": "Insert PDF", "Inserir as páginas de outro PDF depois da seleção": "Insert another PDF's pages after the selection",
@@ -97,6 +98,10 @@ EN = {
  "Nenhuma assinatura salva": "No saved signatures", "Assine no quadro com o mouse, a caneta ou o dedo.": "Sign in the box with a mouse, pen or finger.",
  "Limpar": "Clear", "Salvar assinatura": "Save signature", "Não encontrei uma assinatura nesta imagem.": "Could not find a signature in this image.",
  "Descartar": "Discard", "(vazio)": "(empty)",
+ "Nome do arquivo": "File name", "Nome base dos arquivos": "Base file name", "Nome da pasta": "Folder name",
+ "Opcional": "Optional", "Opcional. Automático: {name}": "Optional. Default: {name}",
+ "Com vários arquivos, cada um usa o próprio nome": "With several files, each one keeps its own name",
+ "O nome não pode ter barras nem ser só pontos.": "The name cannot contain slashes or be only dots.",
 }
 def _(s): return s if LANG == "pt" else EN.get(s, s)
 def _f(s, **k): return _(s).format(**k)
@@ -123,10 +128,34 @@ def hum(n):
 def stem(f): return os.path.splitext(os.path.basename(f))[0]
 
 def uniq(od, name):
-    p = os.path.join(od, name); b, e = os.path.splitext(p); i = 2
+    p = os.path.join(od, name); b, e = (p, "") if os.path.isdir(p) else os.path.splitext(p); i = 2
     while os.path.exists(p):
         p = f"{b}-{i}{e}"; i += 1
     return p
+
+# nome automático (sem extensão) de cada ferramenta que parte de um único original: nome dele + este sufixo
+SUFFIX = {"Comprimir": ("compressed",) * 2, "Extrair páginas": ("extracted",) * 2, "Remover páginas": ("edited",) * 2,
+          "Girar": ("rotated",) * 2, "Proteger": ("protected",) * 2, "Desbloquear": ("unlocked",) * 2,
+          "PDF em imagens": ("images",) * 2, "Numerar páginas": ("numerado", "numbered"), "Marca d'água": ("marcado", "watermarked"),
+          "Reconhecer texto": ("pesquisavel", "searchable"),
+          "Escrever no PDF": ("preenchido", "filled"), "Organizar páginas": ("organizado", "organized"), "seleção": ("selecao", "selection")}
+
+def auto_name(tool, f=None):
+    if tool == "Agrupar": return "unido" if LANG == "pt" else "merged"
+    if tool == "Imagens em PDF": return "images"
+    if tool == "Dividir": return stem(f)  # vira a base de nome-parte1, nome-parte2…
+    return f"{stem(f)}-{SUFFIX[tool][LANG != 'pt']}"
+
+def out_name(o, tool, f=None):
+    """O nome escolhido pela pessoa ou, se ela não escolheu, o automático."""
+    return o.get("nome") or auto_name(tool, f)
+
+def clean_name(s):
+    """Nome digitado, sem espaços nas pontas e sem o .pdf; vazio quer dizer automático."""
+    s = s.strip()
+    if s.lower().endswith(".pdf"): s = s[:-4].rstrip()
+    if "/" in s or "\0" in s or s in (".", ".."): raise ValueError(_("O nome não pode ter barras nem ser só pontos."))
+    return s
 
 def save(w, p):
     with open(p, "wb") as fh: w.write(fh)
@@ -154,7 +183,7 @@ def parse_ranges(s, n):
 def merge(fs, o, od):
     w = PdfWriter()
     for f in fs: w.append(f)
-    p = uniq(od, "unido.pdf" if LANG == "pt" else "merged.pdf"); save(w, p)
+    p = uniq(od, out_name(o, "Agrupar") + ".pdf"); save(w, p)
     return _f("Criado {name}", name=os.path.basename(p))
 
 def split(fs, o, od):
@@ -167,16 +196,17 @@ def split(fs, o, od):
             groups = [parse_ranges(g, N) for g in o["intervalos"].split(";") if g.strip()]
             if not groups: raise ValueError(_("Informe os intervalos, por exemplo 1-3;4-6"))
         for k, g in enumerate(groups, 1):
-            arrange([(f, i, 0) for i in g], uniq(od, f"{stem(f)}-{'parte' if LANG == 'pt' else 'part'}{k}.pdf"), {f: r}); n += 1
+            arrange([(f, i, 0) for i in g], uniq(od, f"{out_name(o, 'Dividir', f)}-{'parte' if LANG == 'pt' else 'part'}{k}.pdf"), {f: r}); n += 1
     return _f("{n} arquivos criados", n=n)
 
 def pick(keep):
+    tool = "Extrair páginas" if keep else "Remover páginas"
     def run(fs, o, od):
         for f in fs:
             r = PdfReader(f); N = len(r.pages); sel = parse_ranges(o["paginas"], N)
             idx = sel if keep else [i for i in range(N) if i not in set(sel)]
             if not idx: raise ValueError(_("Nenhuma página restaria no arquivo"))
-            arrange([(f, i, 0) for i in idx], uniq(od, f"{stem(f)}-{'extracted' if keep else 'edited'}.pdf"), {f: r})
+            arrange([(f, i, 0) for i in idx], uniq(od, out_name(o, tool, f) + ".pdf"), {f: r})
         return _("Pronto")
     return run
 
@@ -185,7 +215,7 @@ def rotate(fs, o, od):
     for f in fs:
         r = PdfReader(f); N = len(r.pages)
         sel = set(parse_ranges(o["paginas"], N)) if o["paginas"].strip() else set(range(N))
-        arrange([(f, i, a if i in sel else 0) for i in range(N)], uniq(od, f"{stem(f)}-rotated.pdf"), {f: r})
+        arrange([(f, i, a if i in sel else 0) for i in range(N)], uniq(od, out_name(o, "Girar", f) + ".pdf"), {f: r})
     return _("Pronto")
 
 Q = {"Máxima (menor arquivo)": "/screen", "Equilibrada": "/ebook", "Alta qualidade": "/printer", "Personalizada": None}
@@ -193,7 +223,7 @@ def compress(fs, o, od):
     if not shutil.which("gs"): raise RuntimeError(_("Ghostscript não encontrado. Instale o pacote ghostscript."))
     out = []
     for f in fs:
-        p = uniq(od, f"{stem(f)}-compressed.pdf")
+        p = uniq(od, out_name(o, "Comprimir", f) + ".pdf")
         a = ["gs", "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.5", "-dNOPAUSE", "-dBATCH", "-dQUIET",
              f"-dFastWebView={'true' if o['web'] else 'false'}"]
         gp = p.replace("%", "%%")  # o Ghostscript interpreta % no nome de saída
@@ -229,7 +259,7 @@ def protect(fs, o, od):
     if not o["senha"]: raise ValueError(_("Defina uma senha"))
     for f in fs:
         w = PdfWriter(); w.append(f); w.encrypt(o["senha"], algorithm="AES-256")
-        save(w, uniq(od, f"{stem(f)}-protected.pdf"))
+        save(w, uniq(od, out_name(o, "Proteger", f) + ".pdf"))
     return _("Pronto")
 
 def unlock(fs, o, od):
@@ -237,20 +267,20 @@ def unlock(fs, o, od):
         r = PdfReader(f)
         if r.is_encrypted and r.decrypt(o["senha"]) == 0:
             raise ValueError(_f("Senha incorreta para {name}", name=os.path.basename(f)))
-        arrange([(f, i, 0) for i in range(len(r.pages))], uniq(od, f"{stem(f)}-unlocked.pdf"), {f: r})
+        arrange([(f, i, 0) for i in range(len(r.pages))], uniq(od, out_name(o, "Desbloquear", f) + ".pdf"), {f: r})
     return _("Pronto")
 
 def to_images(fs, o, od):
     if not shutil.which("pdftoppm"): raise RuntimeError(_("Poppler não encontrado. Instale o pacote poppler-utils."))
     for f in fs:
-        d = uniq(od, stem(f) + "-images"); os.makedirs(d)
+        d = uniq(od, out_name(o, "PDF em imagens", f)); os.makedirs(d)
         subprocess.run(["pdftoppm", "-r", o["dpi"].split()[0], "-" + o["fmt"], f, os.path.join(d, "page")], check=True)
     return _f("Imagens salvas em {name}", name=os.path.basename(d))
 
 def from_images(fs, o, od):
     from PIL import Image
     ims = [Image.open(f).convert("RGB") for f in fs]
-    p = uniq(od, "images.pdf"); ims[0].save(p, save_all=True, append_images=ims[1:])
+    p = uniq(od, out_name(o, "Imagens em PDF") + ".pdf"); ims[0].save(p, save_all=True, append_images=ims[1:])
     return _f("Criado {name}", name=os.path.basename(p))
 
 def pages_or_all(o, n): return sorted(set(parse_ranges(o["paginas"], n))) if o["paginas"].strip() else list(range(n))
@@ -268,7 +298,7 @@ def number(fs, o, od):
                 x = {"centro": (w - tw) / 2, "direita": w - tw - gap, "esquerda": gap}[side]
                 cr.move_to(x, gap - th / 2 if top else h - gap - th / 2); PangoCairo.show_layout(cr, l)
             return draw
-        stamp(r, {i: drawer(first + k) for k, i in enumerate(sel)}, uniq(od, f"{stem(f)}-{'numerado' if LANG == 'pt' else 'numbered'}.pdf"))
+        stamp(r, {i: drawer(first + k) for k, i in enumerate(sel)}, uniq(od, out_name(o, "Numerar páginas", f) + ".pdf"))
     return _("Pronto")
 
 INKS = {"Cinza": (0.45, 0.45, 0.45), "Preto": (0, 0, 0), "Azul": (0.05, 0.2, 0.7), "Vermelho": (0.8, 0.05, 0.05)}
@@ -284,7 +314,7 @@ def watermark(fs, o, od):
         cr.set_source_rgba(*INKS[o["cor"]], o["opacidade"] / 100); cr.move_to(-tw / 2, -th / 2); PangoCairo.show_layout(cr, l)
     for f in fs:
         r = open_pdf(f)
-        stamp(r, {i: draw for i in pages_or_all(o, len(r.pages))}, uniq(od, f"{stem(f)}-{'marcado' if LANG == 'pt' else 'watermarked'}.pdf"))
+        stamp(r, {i: draw for i in pages_or_all(o, len(r.pages))}, uniq(od, out_name(o, "Marca d'água", f) + ".pdf"))
     return _("Pronto")
 
 OCR = {"Português e inglês": "por+eng", "Português": "por", "Inglês": "eng"}
@@ -308,7 +338,7 @@ def ocr(fs, o, od):
             if t.returncode or not t.stdout: raise RuntimeError(_f("Tesseract falhou: {msg}", msg=t.stderr.decode(errors="replace")[-300:]))
             layer = PdfReader(io.BytesIO(t.stdout)).pages[0]
             put_form(w, w.pages[i], make_form(w, layer), m, W / float(layer.mediabox.width), H / float(layer.mediabox.height))
-        p = uniq(od, f"{stem(f)}-{'pesquisavel' if LANG == 'pt' else 'searchable'}.pdf"); save(w, p)
+        p = uniq(od, out_name(o, "Reconhecer texto", f) + ".pdf"); save(w, p)
         out.append(_f("Criado {name}", name=os.path.basename(p)))
     return "; ".join(out)
 
@@ -692,44 +722,58 @@ button.tool { background: none; background-image: none; border: none; box-shadow
 button.tool:hover { color: #fff; background: #1D1D1D; }
 button.tool.on { color: #000; background: #FFD60A; font-weight: 800; }
 .title { font-size: 44px; font-weight: 800; background-image: linear-gradient(to top, #FFD60A 36%, transparent 36%); }
-.desc { color: #6E6E6B; font-size: 15px; }
+.desc { color: #4A4A47; font-size: 15px; }
 .lab { font-weight: 700; margin-top: 6px; }
-.zone { background: #fff; border: 2px dashed #B9B9B6; padding: 18px; }
+.namelab { font-weight: 700; }
+.zone { background: #fff; border: 2px dashed #767673; padding: 18px; }
 .zone.hot { border-color: #000; background: #FFF1A8; }
-.files { background: #fff; border: 1px solid #DCDCD9; }
-.row { padding: 8px 12px; border-bottom: 1px solid #ECECEA; }
-.dim { color: #8A8A87; }
-button.mini { background: none; background-image: none; border: none; box-shadow: none; min-width: 28px; padding: 2px; color: #555; }
-button.mini:hover { background: #FFD60A; color: #000; }
-button.pick { background: #fff; background-image: none; border: 2px solid #000; border-radius: 0; box-shadow: none; padding: 8px 16px; font-weight: 700; }
-button.pick:hover { background: #E4E4E2; }
+.files { background: #fff; border: 1px solid #A0A09D; }
+.files list { background: #fff; color: #000; }
+.row { padding: 8px 12px; border-bottom: 1px solid #DCDCD9; }
+.dim { color: #5C5C59; }
+button.pick { background: #fff; background-image: none; color: #000; border: 2px solid #000; border-radius: 0; box-shadow: none;
+              padding: 8px 16px; font-weight: 700; }
+button.pick:hover { background: #FFF1A8; }
+button.pick:disabled { background: #F4F4F2; color: #6E6E6B; border-color: #6E6E6B; }
 button.go { background: #000; background-image: none; color: #FFD60A; border: none; border-radius: 0; box-shadow: none;
             padding: 14px 36px; font-size: 16px; font-weight: 800; }
 button.go:hover { background: #FFD60A; color: #000; }
-button.go:disabled { background: #B9B9B6; color: #fff; }
-entry { border: 2px solid #000; border-radius: 0; background: #fff; box-shadow: none; padding: 8px 10px; min-height: 22px; }
+button.go:disabled { background: #DCDCD9; color: #4A4A47; }
+entry { border: 2px solid #000; border-radius: 0; background: #fff; color: #000; caret-color: #000; box-shadow: none;
+        padding: 8px 10px; min-height: 22px; }
 entry:focus-within { border-color: #000; background: #FFF9D6; }
-dropdown > button { background: #fff; background-image: none; border: 2px solid #000; border-radius: 0; box-shadow: none; padding: 6px 10px; }
+entry:disabled { background: #F4F4F2; color: #6E6E6B; border-color: #6E6E6B; }
+entry placeholder { color: #6E6E6B; opacity: 1; }
+dropdown > button { background: #fff; background-image: none; color: #000; border: 2px solid #000; border-radius: 0; box-shadow: none; padding: 6px 10px; }
+dropdown:disabled > button { color: #6E6E6B; border-color: #6E6E6B; background: #F4F4F2; }
+popover > contents, popover > arrow { background: #fff; color: #000; border: 1px solid #000; }
+popover listview, popover list { background: #fff; color: #000; }
+popover row:hover, popover row:selected { background: #FFF1A8; color: #000; }
 .ok { color: #000; font-weight: 700; background: #FFD60A; padding: 6px 10px; }
 .err { color: #fff; font-weight: 700; background: #000; padding: 6px 10px; }
-scale:disabled { opacity: 0.4; }
-scale trough { background: #CFCFCC; min-height: 6px; border-radius: 0; }
+scale:disabled { opacity: 0.6; }
+scale value { color: #4A4A47; }
+scale trough { background: #83837F; min-height: 6px; border-radius: 0; }
 scale highlight { background: #000; border-radius: 0; }
 scale slider { background: #FFD60A; border: 2px solid #000; border-radius: 0; min-width: 18px; min-height: 18px; box-shadow: none; }
 checkbutton check { border: 2px solid #000; border-radius: 0; background: #fff; box-shadow: none; -gtk-icon-shadow: none; }
 checkbutton check:checked { background: #FFD60A; color: #000; }
-.board { background: #DCDCD9; border: 1px solid #DCDCD9; }
+checkbutton:disabled label { color: #6E6E6B; }
+checkbutton:disabled check { border-color: #6E6E6B; }
+.board { background: #DCDCD9; border: 1px solid #A0A09D; }
 button.pick.small { padding: 4px 10px; min-width: 18px; border-width: 1px; }
-spinbutton { border: 1px solid #000; border-radius: 0; background: #fff; box-shadow: none; min-height: 0; }
-gridview { background: #DCDCD9; padding: 10px; }
+.row button.pick.small { font-size: 17px; font-weight: 800; padding: 2px 8px; }
+spinbutton { border: 1px solid #000; border-radius: 0; background: #fff; color: #000; box-shadow: none; min-height: 0; }
+spinbutton button { color: #000; }
+gridview { background: #DCDCD9; color: #000; padding: 10px; }
 gridview > child { background: none; border: 3px solid transparent; border-radius: 0; padding: 8px; margin: 2px; }
 gridview > child:hover { background: #CFCFCC; }
-gridview > child:selected { background: #FFF1A8; border-color: #FFD60A; color: #000; }
+gridview > child:selected { background: #FFF1A8; border-color: #000; color: #000; }
 .cell { border-left: 4px solid transparent; border-right: 4px solid transparent; }
 .cell.before { border-left-color: #000; }
 .cell.after { border-right-color: #000; }
 .pad { background: #fff; border: 2px solid #000; }
-button.sign { background: #fff; background-image: none; border: 1px solid #DCDCD9; border-radius: 0; box-shadow: none; padding: 6px; }
+button.sign { background: #fff; background-image: none; border: 1px solid #767673; border-radius: 0; box-shadow: none; padding: 6px; }
 button.sign:hover { background: #FFF1A8; }
 textview.inline, textview.inline text { background: rgba(255,214,10,0.25); padding: 0; }
 textview.inline.field, textview.inline.field text { background: #FFF1A8; }
@@ -740,6 +784,18 @@ def btn(label, fn, cls=("pick",), tip=None):
     b = Gtk.Button(label=label, css_classes=list(cls), valign=Gtk.Align.CENTER); b.connect("clicked", lambda _b: fn())
     if tip: b.set_tooltip_text(tip); b.update_property([Gtk.AccessibleProperty.LABEL], [tip])
     return b
+
+class NameRow(Gtk.Box):
+    """Linha opcional para escolher o nome antes de gravar; vazia, o nome é o automático, mostrado em cinza."""
+    def __init__(s, run):
+        super().__init__(spacing=10)
+        s.label = Gtk.Label(xalign=0, css_classes=["namelab"])
+        s.entry = Gtk.Entry(hexpand=True); s.entry.connect("activate", lambda _e: run())
+        s.append(s.label); s.append(s.entry); s.update("")
+    def update(s, auto, label="Nome do arquivo", enabled=True):
+        s.label.set_label(_(label)); s.entry.set_sensitive(enabled)
+        s.entry.set_placeholder_text(_f("Opcional. Automático: {name}", name=auto) if auto else _("Opcional"))
+        s.entry.update_property([Gtk.AccessibleProperty.LABEL], [_(label)])
 
 def set_status(lab, msg, cls=None):
     for c in ("ok", "err"): lab.remove_css_class(c)
@@ -763,7 +819,7 @@ class View(Gtk.Box):
         s.undo = btn("↶", lambda: s.step(-1), s.SMALL, _("Desfazer")); s.redo = btn("↷", lambda: s.step(1), s.SMALL, _("Refazer"))
         s.outb = btn(_("Salvar ao lado do original"), lambda: win.choose_out(None))
         s.status = Gtk.Label(hexpand=True, xalign=0, ellipsize=Pango.EllipsizeMode.END)
-        s.go = btn(_("Salvar PDF"), s.save, ("go",))
+        s.go = btn(_("Salvar PDF"), s.save, ("go",)); s.fname = NameRow(s.save)
         k = Gtk.EventControllerKey(); k.connect("key-pressed", s.shortcut); s.add_controller(k)
 
     def say(s, msg, cls=None): set_status(s.status, msg, cls)
@@ -808,11 +864,14 @@ class View(Gtk.Box):
         if k not in (Gdk.KEY_z, Gdk.KEY_y): return False
         s.step(1 if k == Gdk.KEY_y or mods & Gdk.ModifierType.SHIFT_MASK else -1); return True
 
-    def write(s, path, suffix, make, then, whole=True):
+    def write(s, path, kind, make, then, whole=True):
         """Roda make(destino) em segundo plano. Sem pasta gravável, pede uma e chama then de novo."""
+        if s.busy: return
+        try: name = clean_name(s.fname.entry.get_text())
+        except ValueError as e: return s.say(_f("Erro: {msg}", msg=e), "err")
         od = s.win.outdir or os.path.dirname(path)
         if not s.win.outdir and (od.startswith("/run/") or not os.access(od, os.W_OK)): return s.win.choose_out(None, then)
-        dest = uniq(od, f"{stem(path)}-{suffix}.pdf"); s.busy = True; s.say(_("Processando…")); s.go.set_sensitive(False)
+        dest = uniq(od, (name or auto_name(kind, path)) + ".pdf"); s.busy = True; s.say(_("Processando…")); s.go.set_sensitive(False)
         if whole: s.saved = s.state(); s.dirty = False
         def work():
             try: make(dest); msg, cls = _f("Criado {name}", name=os.path.basename(dest)), "ok"
@@ -850,7 +909,7 @@ class Editor(View):
         s.area = Gtk.DrawingArea(focusable=True); s.area.set_draw_func(s.draw)
         s.fixed = Gtk.Fixed(halign=Gtk.Align.CENTER, valign=Gtk.Align.START); s.fixed.put(s.area, 0, 0)
         s.sw = Gtk.ScrolledWindow(vexpand=True, min_content_height=200, css_classes=["board"]); s.sw.set_child(s.fixed)
-        s.append(s.sw)
+        s.append(s.sw); s.append(s.fname)
 
         foot = Gtk.Box(spacing=12)
         s.only_open = [btn(_("Abrir outro"), s.choose_pdf), s.outb, s.go]
@@ -877,11 +936,11 @@ class Editor(View):
 
     def sync(s):
         on = s.doc is not None
-        for w in (s.bar, s.sw, *s.tools): w.set_visible(on)
+        for w in (s.bar, s.sw, s.fname, *s.tools): w.set_visible(on)
         for w in (s.zone, s.blank): w.set_visible(not on)
         for w in s.only_open: w.set_visible(on)
         if not on: return
-        s.sync_history()
+        s.sync_history(); s.fname.update(auto_name("Escrever no PDF", s.doc.path))
         s.desc.set_label(_("Clique na página para escrever. Arraste para mover."))
         s.where.set_label(f"{s.n + 1} / {len(s.doc.pages)}")
         s.prev.set_sensitive(s.n > 0); s.next.set_sensitive(s.n < len(s.doc.pages) - 1)
@@ -895,7 +954,7 @@ class Editor(View):
             if not shutil.which("pdftoppm"): raise RuntimeError(_("Poppler não encontrado. Instale o pacote poppler-utils."))
             doc = Doc(path)
         except Exception as e: return s.say(_f("Erro: {msg}", msg=e), "err")
-        s.finish(); s.doc, s.sel = doc, None; s.reset(); s.say("")
+        s.finish(); s.doc, s.sel = doc, None; s.reset(); s.say(""); s.fname.entry.set_text("")
         room = s.sw.get_width() or s.get_width(); s.zoom = min(2.0, max(0.3, ((room if room > 200 else 730) - 24) / doc.pages[0]["w"]))
         s.go_page(0)
 
@@ -929,7 +988,8 @@ class Editor(View):
         for f in p["fields"]:
             cr.save(); cr.translate(f["x"], f["y"])
             if s.doc.changed(f): draw_field(cr, f, s.doc.values[f["key"]], True)
-            cr.set_source_rgba(1, 0.84, 0.04, 0.22); cr.rectangle(0, 0, f["w"], f["h"]); cr.fill(); cr.restore()
+            cr.set_source_rgba(1, 0.84, 0.04, 0.22); cr.rectangle(0, 0, f["w"], f["h"]); cr.fill_preserve()
+            cr.set_source_rgb(0.6, 0.47, 0); cr.set_line_width(1 / s.zoom); cr.stroke(); cr.restore()
         for it in p["items"]:
             if it is not s.editing: draw_item(cr, it)
         if s.sel:
@@ -1117,7 +1177,7 @@ class Editor(View):
         if not s.doc.has_work(): return s.say(_("Escreva algo ou adicione uma imagem antes de salvar."), "err")
         doc = s.doc; snap = copy.copy(doc); snap.values = dict(doc.values)
         snap.pages = [{**p, "items": [dict(i) for i in p["items"]]} for p in doc.pages]
-        s.write(doc.path, "preenchido" if LANG == "pt" else "filled", lambda dest: write_pdf(snap, dest), s.save)
+        s.write(doc.path, "Escrever no PDF", lambda dest: write_pdf(snap, dest), s.save)
 
     # ── assinaturas ──
     def pick_signature(s):
@@ -1131,7 +1191,7 @@ class Editor(View):
             pic.set_draw_func(lambda _a, cr, w, h, sf=sf: draw_fit(cr, sf, w, h))
             use = Gtk.Button(css_classes=["sign"], tooltip_text=_("Usar esta assinatura")); use.set_child(pic)
             use.connect("clicked", lambda _b, p=path: close(lambda: s.add_image(p)))
-            row.append(use); row.append(btn("✕", lambda p=path, r=row: remove(p, r), ("mini",), _("Remover esta assinatura"))); box.append(row)
+            row.append(use); row.append(btn("✕", lambda p=path, r=row: remove(p, r), s.SMALL, _("Remover esta assinatura"))); box.append(row)
         if not saved: box.append(Gtk.Label(label=_("Nenhuma assinatura salva"), css_classes=["dim"]))
         new = Gtk.Box(spacing=6, homogeneous=True)
         new.append(btn(_("Desenhar assinatura"), lambda: close(lambda: SignPad(s).present()), s.SMALL))
@@ -1166,7 +1226,7 @@ class SignPad(Gtk.Window):
     def move(s, _g, dx, dy): s.strokes[-1].append((s.start[0] + dx, s.start[1] + dy)); s.area.queue_draw()
     def clear(s): s.strokes = []; s.go.set_sensitive(False); s.area.queue_draw()
     def draw(s, _a, cr, w, h):
-        cr.set_source_rgb(0.72, 0.72, 0.71); cr.set_line_width(1); cr.move_to(30, h * 0.75); cr.line_to(w - 30, h * 0.75); cr.stroke()
+        cr.set_source_rgb(0.52, 0.52, 0.5); cr.set_line_width(1); cr.move_to(30, h * 0.75); cr.line_to(w - 30, h * 0.75); cr.stroke()
         ink(cr, s.strokes, s.rgb())
     def save(s):
         try: p = keep_signature(strokes_png(s.strokes, s.rgb()))
@@ -1221,7 +1281,7 @@ class Organizer(View):
         f = Gtk.SignalListItemFactory(); f.connect("setup", s.setup); f.connect("bind", s.bind); f.connect("unbind", lambda _f, li: s.cells.pop(li, None))
         s.grid = Gtk.GridView(model=s.model, factory=f, min_columns=2, max_columns=12)
         k = Gtk.EventControllerKey(); k.connect("key-pressed", s.key); s.grid.add_controller(k)
-        s.sw = Gtk.ScrolledWindow(vexpand=True, min_content_height=200, css_classes=["board"]); s.sw.set_child(s.grid); s.append(s.sw)
+        s.sw = Gtk.ScrolledWindow(vexpand=True, min_content_height=200, css_classes=["board"]); s.sw.set_child(s.grid); s.append(s.sw); s.append(s.fname)
         foot = Gtk.Box(spacing=12); s.only_open = [btn(_("Abrir outro"), s.choose_pdf), s.outb, s.go]
         for w in (*s.only_open[:2], s.status, s.go): foot.append(w)
         s.append(foot); s.blank = Gtk.Box(vexpand=True); s.append(s.blank)
@@ -1234,10 +1294,11 @@ class Organizer(View):
 
     def sync(s):
         on = s.path is not None
-        for w in (s.bar, s.sw, *s.only_open): w.set_visible(on)
+        for w in (s.bar, s.sw, s.fname, *s.only_open): w.set_visible(on)
         for w in (s.zone, s.blank): w.set_visible(not on)
         if not on: return
         s.sync_history(); sel, n = s.picked(), s.store.get_n_items()
+        s.fname.update(auto_name("Organizar páginas", s.path))
         s.desc.set_label(_("Arraste para mudar a ordem. Use Ctrl ou Shift para selecionar várias."))
         s.count.set_label(_f("{k} de {n}", k=len(sel), n=n) if sel else _f("{n} páginas", n=n))
         for w in (s.left, s.right, s.part): w.set_sensitive(bool(sel))
@@ -1310,7 +1371,7 @@ class Organizer(View):
     def open(s, path):
         try: new = s.leaves(path)
         except Exception as e: return s.say(_f("Erro: {msg}", msg=e), "err")
-        s.thumbs.cache.clear(); s.path = path; s.show(new); s.reset(); s.say(""); s.sync(); s.sw.get_vadjustment().set_value(0)
+        s.thumbs.cache.clear(); s.path = path; s.fname.entry.set_text(""); s.show(new); s.reset(); s.say(""); s.sync(); s.sw.get_vadjustment().set_value(0)
 
     def insert(s, paths):
         try: new = [l for p in paths for l in s.leaves(p)]
@@ -1348,12 +1409,12 @@ class Organizer(View):
     def save(s):
         if s.busy: return
         if s.state() == s.hist[0][0] and len(s.hist) <= 200: return s.say(_("Mude algo antes de salvar."), "err")
-        s.output(s.state(), "organizado" if LANG == "pt" else "organized", s.save, True)
+        s.output(s.state(), "Organizar páginas", s.save, True)
     def save_selection(s):
         st = s.state(); sel = [st[i] for i in s.picked()]
-        if sel and not s.busy: s.output(sel, "selecao" if LANG == "pt" else "selection", s.save_selection, False)
-    def output(s, ls, suffix, then, whole):
-        pages = [(l.path, l.n, l.rot) for l in ls]; s.write(s.path, suffix, lambda dest: arrange(pages, dest), then, whole)
+        if sel and not s.busy: s.output(sel, "seleção", s.save_selection, False)
+    def output(s, ls, kind, then, whole):
+        pages = [(l.path, l.n, l.rot) for l in ls]; s.write(s.path, kind, lambda dest: arrange(pages, dest), then, whole)
 
 # ───────────── interface ─────────────
 class Win(Gtk.ApplicationWindow):
@@ -1364,6 +1425,9 @@ class Win(Gtk.ApplicationWindow):
         try: css.load_from_string(CSS)
         except AttributeError: css.load_from_data(CSS.encode())
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        theme = Gtk.Settings.get_default(); theme.set_property("gtk-application-prefer-dark-theme", False)
+        if hasattr(Gtk, "InterfaceColorScheme"):  # GTK 4.20+ segue o modo escuro do sistema por conta própria
+            theme.set_property("gtk-interface-color-scheme", Gtk.InterfaceColorScheme.LIGHT)
 
         root = Gtk.Box(); s.set_child(root)
         rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["rail"]); rail.set_size_request(230, -1)
@@ -1393,10 +1457,11 @@ class Win(Gtk.ApplicationWindow):
 
         s.lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         s.lb.set_placeholder(Gtk.Label(label=_("Nenhum arquivo ainda"), css_classes=["dim"], margin_top=24, margin_bottom=24))
-        sw = Gtk.ScrolledWindow(vexpand=True, min_content_height=120, css_classes=["files"]); sw.set_child(s.lb)
+        sw = Gtk.ScrolledWindow(vexpand=True, min_content_height=80, css_classes=["files"]); sw.set_child(s.lb)
         s.main.append(sw)
 
         s.opts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4); s.main.append(s.opts)
+        s.fname = NameRow(lambda: s.run(None)); s.main.append(s.fname)
 
         foot = Gtk.Box(spacing=12)
         s.outb = Gtk.Button(label=_("Salvar ao lado do original"), css_classes=["pick"]); s.outb.connect("clicked", s.choose_out)
@@ -1435,7 +1500,7 @@ class Win(Gtk.ApplicationWindow):
         if i >= WRITE: return
         s.idx = i; T = TOOLS[i]
         s.title.set_label(_(T[0])); s.desc.set_label(_(T[1]))
-        s.files = []; s.refresh(); s.say("")
+        s.files = []; s.fname.entry.set_text(""); s.refresh(); s.say("")
         while (c := s.opts.get_first_child()): s.opts.remove(c)
         s.fields = {}; deps = []
         for fld in T[3]:
@@ -1492,14 +1557,24 @@ class Win(Gtk.ApplicationWindow):
                 if then: then()
         d.connect("response", resp); s._d2 = d; d.show()
 
+    def name_row(s):
+        """Com vários arquivos, só quem junta tudo em um aceita um nome; nas outras cada um usa o próprio."""
+        T = TOOLS[s.idx]; tool, together = T[0], T[5]
+        label = {"Dividir": "Nome base dos arquivos", "PDF em imagens": "Nome da pasta"}.get(tool, "Nome do arquivo")
+        one = together or len(s.files) <= 1
+        s.fname.update(auto_name(tool, s.files[0] if s.files else None) if one and (together or s.files) else "", label, one)
+        if not one: s.fname.entry.set_placeholder_text(_("Com vários arquivos, cada um usa o próprio nome"))
+
     def refresh(s):
+        s.name_row()
         while (c := s.lb.get_first_child()): s.lb.remove(c)
         for i, f in enumerate(s.files):
             r = Gtk.Box(spacing=8, css_classes=["row"])
             r.append(Gtk.Label(label=os.path.basename(f), xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.MIDDLE))
             r.append(Gtk.Label(label=hum(os.path.getsize(f)), css_classes=["dim"]))
-            for t, fn in (("↑", lambda i=i: s.move(i, -1)), ("↓", lambda i=i: s.move(i, 1)), ("✕", lambda i=i: s.rm(i))):
-                b = Gtk.Button(label=t, css_classes=["mini"]); b.connect("clicked", lambda _b, fn=fn: fn()); r.append(b)
+            for t, tip, fn in (("↑", "Mover para cima", lambda i=i: s.move(i, -1)), ("↓", "Mover para baixo", lambda i=i: s.move(i, 1)),
+                               ("✕", "Tirar da lista", lambda i=i: s.rm(i))):
+                r.append(btn(t, fn, View.SMALL, _(tip)))
             s.lb.append(r)
 
     def move(s, i, d):
@@ -1509,6 +1584,7 @@ class Win(Gtk.ApplicationWindow):
     def rm(s, i): s.files.pop(i); s.refresh()
 
     def run(s, _b):
+        if not s.go.get_sensitive(): return
         if not s.files: return s.say(_("Adicione ao menos um arquivo."), "err")
         T = TOOLS[s.idx]; opt = {"say": lambda msg: GLib.idle_add(s.say, msg)}
         for k, (kind, extra, w) in s.fields.items():
@@ -1516,6 +1592,8 @@ class Win(Gtk.ApplicationWindow):
             elif kind == "scale": opt[k] = w.get_value()
             elif kind == "check": opt[k] = w.get_active()
             else: opt[k] = w.get_text()
+        try: opt["nome"] = clean_name(s.fname.entry.get_text()) if s.fname.entry.get_sensitive() else ""
+        except ValueError as e: return s.say(_f("Erro: {msg}", msg=e), "err")
         od = s.outdir or os.path.dirname(s.files[0]); files = list(s.files)
         # arquivos entregues pelo portal (/run/user/…/doc) ficam numa pasta virtual onde não dá para salvar
         if not s.outdir and (od.startswith("/run/") or not os.access(od, os.W_OK)):

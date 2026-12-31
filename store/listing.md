@@ -19,6 +19,12 @@ Título, resumo e descrição vêm automaticamente do `snap/snapcraft.yaml` no p
 
 **Resumo em português** (site, redes): Organize, preencha, assine, agrupe, comprima e converta arquivos PDF
 
+## Notas da versão 1.3.0
+
+EN: You can now choose the output file name before running; leave it empty to keep the automatic name. Better contrast throughout: clearer reorder and remove buttons, darker secondary text, visible selection and field outlines.
+
+PT: Agora dá para escolher o nome do arquivo antes de executar; em branco, vale o nome automático. Mais contraste em todo o app: botões de reordenar e tirar da lista mais visíveis, textos secundários mais escuros, seleção e contorno dos campos evidentes.
+
 ## Notas da versão 1.2.1
 
 EN: Form fields stay editable after organizing, extracting, deleting, rotating, splitting or unlocking pages.
